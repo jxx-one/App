@@ -30,13 +30,12 @@ test('样式表不引用任何远程地址，字体只依赖系统字体', () =>
 
 test('脚本按依赖顺序加载，且不使用模块语法', () => {
   const order = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(order, ['budget.js', 'book.js', 'app.js']);
-  for (const [name, source] of [['app.js', app], ['book.js', book], ['budget.js', budget]]) {
+  assert.deepEqual(order, ['budget.js', 'book.js', 'widget.js', 'app.js']);
+  for (const [name, source] of [['app.js', app], ['book.js', book], ['budget.js', budget], ['widget.js', read('widget.js')]]) {
     assert.ok(!/^\s*(?:import|export)\s/m.test(source), `${name} 必须是普通脚本`);
     assert.doesNotThrow(() => new Function(source), `${name} 语法错误`);
   }
 });
-
 test('页面中的 id 唯一，脚本选择到的每个 id 都真实存在', () => {
   const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(new Set(ids).size, ids.length, '存在重复 id');

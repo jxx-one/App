@@ -2,6 +2,14 @@ import Foundation
 import SwiftUI
 import UIKit
 import WebKit
+import WidgetKit
+
+// App Group 能力：主 App 与小组件共用的容器。
+// 名字必须和 iOSWidget/WidgetSnapshotStore.swift 里的 PocketWidgetShared 保持一致。
+enum PocketAppGroup {
+    static let identifier = "group.com.dailypocket.app"
+    static let snapshotFileName = "widget.json"
+}
 
 @MainActor
 final class WebViewModel: ObservableObject {
@@ -173,6 +181,30 @@ private final class PocketLedgerHandler: NSObject, WKScriptMessageHandlerWithRep
                 replyHandler(nil, error.localizedDescription)
             }
 
+        case "widget":
+            // 网页层算好今日额度后，把快照写到 App Group 容器，并让小组件立即刷新。
+            guard let json = payload["data"] as? String,
+                  let data = json.data(using: .utf8) else {
+                replyHandler(nil, "Invalid widget JSON string")
+                return
+            }
+            do {
+                _ = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+                guard let container = fileManager.containerURL(
+                    forSecurityApplicationGroupIdentifier: PocketAppGroup.identifier
+                ) else {
+                    throw WidgetBridgeError.missingAppGroup
+                }
+                try fileManager.createDirectory(at: container, withIntermediateDirectories: true)
+                let snapshotURL = container.appendingPathComponent(PocketAppGroup.snapshotFileName, isDirectory: false)
+                // 小组件在锁屏后也可能被唤起渲染，因此使用默认保护级别（首次解锁后可读）。
+                try data.write(to: snapshotURL, options: [.atomic])
+                WidgetCenter.shared.reloadAllTimelines()
+                replyHandler(true, nil)
+            } catch {
+                replyHandler(nil, error.localizedDescription)
+            }
+
         default:
             replyHandler(nil, "Unsupported ledger operation")
         }
@@ -186,5 +218,10 @@ private final class PocketLedgerHandler: NSObject, WKScriptMessageHandlerWithRep
     private enum LedgerError: LocalizedError {
         case invalidUTF8
         var errorDescription: String? { "Stored ledger is not valid UTF-8" }
+    }
+
+    private enum WidgetBridgeError: LocalizedError {
+        case missingAppGroup
+        var errorDescription: String? { "App Group container unavailable" }
     }
 }

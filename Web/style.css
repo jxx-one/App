@@ -53,3 +53,22 @@
 .expense-row.editable:active{background:#f4f7ef}
 .expense-spread-tag{display:inline-block;margin-left:4px;padding:1px 5px;border-radius:5px;background:#eef2e8;color:#5f7a5c;font-size:8px;font-weight:600;vertical-align:middle}
 .expense-main{min-width:0}
+/* ---------- 快速记账 ---------- */
+.quick-expenses{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:-6px 0 20px}
+.quick-chip{border:1px solid #e7eae3;background:#fff;border-radius:13px;padding:9px 4px;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;transition:transform .14s ease,background .14s ease}
+.quick-chip:active{transform:scale(.96);background:#f2f6ee}
+.quick-chip span{font-size:10px;color:#7c877a}
+.quick-chip strong{font-family:var(--mono);font-size:12px;font-weight:500;color:#33402f}
+.quick-chip.add{border-style:dashed;color:#8d978a}
+.quick-chip.add span{font-size:16px;line-height:1}
+/* ---------- 日期快捷 ---------- */
+.day-shortcuts{display:flex;gap:7px;margin-top:8px}
+.day-shortcuts button{flex:1;border:1px solid #e7eae4;background:#fff;border-radius:10px;min-height:32px;font-size:10px;color:#6f7a6d;cursor:pointer}
+.day-shortcuts button.on{border-color:#a6b99d;background:#f0f4eb;color:#496448;font-weight:600}
+.day-shortcuts button:active{background:#eef2e8}
+/* ---------- 超额补回 ---------- */
+.makeup-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:-6px 0 14px;padding:10px 12px;border-radius:12px;background:#f1f4ec;font-size:11px;color:#5c6a58}
+.makeup-row label{white-space:nowrap}
+.makeup-row input{width:52px;height:32px;border:1px solid #dfe4d8;border-radius:9px;background:#fff;text-align:center;font-family:var(--mono);font-size:13px;color:#33402f}
+.makeup-hint{width:100%;font-size:9px;color:#8b958a}
+.toast.clickable{pointer-events:auto;cursor:pointer}

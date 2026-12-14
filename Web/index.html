@@ -40,6 +40,8 @@
         <button class="ghost-button" id="plan-open-secondary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h10"/></svg><span>预算计划</span></button>
       </div>
 
+      <div class="quick-expenses" id="quick-expenses" aria-label="快速记账"></div>
+
       <section class="stats-grid" aria-label="预算概览">
         <article class="stat-card stat-card-tall">
           <div class="stat-icon coral"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8.5h14v10H5zM7.5 8.5V6.8A2.8 2.8 0 0 1 10.3 4h3.4a2.8 2.8 0 0 1 2.8 2.8v1.7M5 12h14"/></svg></div>
@@ -91,6 +93,7 @@
         <button type="button" class="category-chip" data-category="其他"><span>✦</span>其他</button>
       </div>
       <div class="field-row"><div class="field-group"><label class="field-label">日期</label><div class="date-field" data-target="expense-date" tabindex="0" role="button" aria-haspopup="dialog" aria-label="选择记账日期"><span id="expense-date-text">今天</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v3M16 4v3M4 9h16M5 6h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z"/></svg></div><input type="hidden" id="expense-date"></div><div class="field-group"><label class="field-label" for="expense-note">备注 <span>可选</span></label><input class="text-input" id="expense-note" maxlength="28" placeholder="例如：午餐"></div></div>
+      <div class="day-shortcuts" id="day-shortcuts"><button type="button" data-day="-1">昨天</button><button type="button" data-day="-2">前天</button><button type="button" data-day="0">今天</button></div>
       <div class="spread-block" id="spread-block">
         <button type="button" class="spread-toggle" id="spread-toggle" aria-expanded="false"><span class="spread-icon">÷</span><span>大额支出分摊到多天</span><span class="spread-switch" id="spread-switch"></span></button>
         <div class="spread-panel hidden" id="spread-panel">
@@ -131,7 +134,7 @@
     <div class="all-expenses-list" id="all-expenses-list"></div>
   </section>
 
-  <section class="confirm-modal hidden" id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><div class="confirm-card"><div class="confirm-icon">↗</div><p class="section-kicker">额度提醒</p><h2 id="confirm-title">这笔会超出今天的额度</h2><p id="confirm-copy">记下后，日余会自动重算之后的每天额度。</p><div class="confirm-impact"><div><span>今天还剩</span><strong id="confirm-left">¥0.00</strong></div><div><span>明天起建议</span><strong id="confirm-tomorrow">¥0.00 / 天</strong></div></div><div class="confirm-actions"><button class="ghost-button" id="confirm-cancel">先不记</button><button class="primary-button" id="confirm-continue">仍要记账</button></div></div></section>
+  <section class="confirm-modal hidden" id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><div class="confirm-card"><div class="confirm-icon">↗</div><p class="section-kicker">额度提醒</p><h2 id="confirm-title">这笔会超出今天的额度</h2><p id="confirm-copy">记下后，日余会自动重算之后的每天额度。</p><div class="confirm-impact"><div><span>今天还剩</span><strong id="confirm-left">¥0.00</strong></div><div><span>明天起建议</span><strong id="confirm-tomorrow">¥0.00 / 天</strong></div></div><div class="makeup-row hidden" id="makeup-row"><label for="makeup-days">用</label><input type="number" id="makeup-days" min="2" max="366" step="1" inputmode="numeric" value="3"><label for="makeup-days">天补回来</label><span class="makeup-hint" id="makeup-hint">这 3 天每天少分 ¥0.00</span></div><div class="confirm-actions"><button class="ghost-button" id="confirm-cancel">先不记</button><button class="primary-button" id="confirm-continue">仍要记账</button></div></div></section>
 
   <section class="calendar-modal hidden" id="calendar-modal" role="dialog" aria-modal="true" aria-labelledby="calendar-month">
     <div class="calendar-card">
@@ -149,6 +152,7 @@
   <div class="toast" id="toast" role="status"></div>
   <script src="budget.js"></script>
   <script src="book.js"></script>
+  <script src="widget.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

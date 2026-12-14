@@ -85,9 +85,12 @@ test('今天额度按开日余额计算，今日多笔不会使今天的额度�
   const book = plan(10000, [[d2, 290], [d1, 1200], [d2, 1210]]);
   assert.deepEqual(snapshot(book, d2), {
     remaining: 7300, spent: 2700, todaySpent: 1500, limit: 2933, left: 1433,
-    over: 0, daysLeft: 3, tomorrow: 3650, expired: false
+    over: 0, daysLeft: 3, tomorrow: 3650, expired: false,
+    makeupTotal: 0,
+    makeupPaid: 0,
+    todayMakeup: 0
   });
-  assert.deepEqual(schedule(book, d2), [{ date: d3, limit: 3650 }, { date: d4, limit: 3650 }]);
+  assert.deepEqual(schedule(book, d2), [{ date: d3, limit: 3650, makeup: 0 }, { date: d4, limit: 3650, makeup: 0 }]);
   assert.equal(snapshot(book, d3).limit, 3650);
 });
 
@@ -95,9 +98,12 @@ test('今日超支只影响今日超额和后续可花金额，删除后重新�
   const book = plan(10000, [[d1, 2500], [d2, 4001]]);
   assert.deepEqual(snapshot(book, d2), {
     remaining: 3499, spent: 6501, todaySpent: 4001, limit: 2500, left: 0,
-    over: 1501, daysLeft: 3, tomorrow: 1749, expired: false
+    over: 1501, daysLeft: 3, tomorrow: 1749, expired: false,
+    makeupTotal: 0,
+    makeupPaid: 0,
+    todayMakeup: 0
   });
-  assert.deepEqual(schedule(book, d2), [{ date: d3, limit: 1749 }, { date: d4, limit: 1750 }]);
+  assert.deepEqual(schedule(book, d2), [{ date: d3, limit: 1749, makeup: 0 }, { date: d4, limit: 1750, makeup: 0 }]);
   book.entries.pop();
   assert.equal(snapshot(book, d2).left, 2500);
   assert.equal(snapshot(book, d2).tomorrow, 3750);
@@ -110,7 +116,10 @@ test('多日未记账只滚动分配实际余额，不假设过去花完', () =>
   assert.equal(snapshot(book, d3).limit, 5000);
   assert.deepEqual(snapshot(book, d4), {
     remaining: 10001, spent: 0, todaySpent: 0, limit: 10001, left: 10001,
-    over: 0, daysLeft: 1, tomorrow: 0, expired: false
+    over: 0, daysLeft: 1, tomorrow: 0, expired: false,
+    makeupTotal: 0,
+    makeupPaid: 0,
+    todayMakeup: 0
   });
   assert.deepEqual(schedule(book, d4), []);
 });
@@ -119,13 +128,19 @@ test('余额可为负，后续额度归零，仍保留超额与未来逐日零�
   const book = plan(10000, [[d1, 12000]]);
   assert.deepEqual(snapshot(book, d1), {
     remaining: -2000, spent: 12000, todaySpent: 12000, limit: 2500, left: 0,
-    over: 9500, daysLeft: 4, tomorrow: 0, expired: false
+    over: 9500, daysLeft: 4, tomorrow: 0, expired: false,
+    makeupTotal: 0,
+    makeupPaid: 0,
+    todayMakeup: 0
   });
   assert.deepEqual(snapshot(book, d2), {
     remaining: -2000, spent: 12000, todaySpent: 0, limit: 0, left: 0,
-    over: 0, daysLeft: 3, tomorrow: 0, expired: false
+    over: 0, daysLeft: 3, tomorrow: 0, expired: false,
+    makeupTotal: 0,
+    makeupPaid: 0,
+    todayMakeup: 0
   });
-  assert.deepEqual(schedule(book, d2), [{ date: d3, limit: 0 }, { date: d4, limit: 0 }]);
+  assert.deepEqual(schedule(book, d2), [{ date: d3, limit: 0, makeup: 0 }, { date: d4, limit: 0, makeup: 0 }]);
   assert.equal(snapshot(plan(100, [[d1, 100]]), d1).tomorrow, 0);
 });
 
@@ -133,11 +148,17 @@ test('单日计划当天用完；截止后只保留实际账目与余额，不�
   const book = { ...plan(5000, [[d1, 2300]]), end: d1 };
   assert.deepEqual(snapshot(book, d1), {
     remaining: 2700, spent: 2300, todaySpent: 2300, limit: 5000, left: 2700,
-    over: 0, daysLeft: 1, tomorrow: 0, expired: false
+    over: 0, daysLeft: 1, tomorrow: 0, expired: false,
+    makeupTotal: 0,
+    makeupPaid: 0,
+    todayMakeup: 0
   });
   assert.deepEqual(snapshot(book, d2), {
     remaining: 2700, spent: 2300, todaySpent: 0, limit: 0, left: 0,
-    over: 0, daysLeft: 0, tomorrow: 0, expired: true
+    over: 0, daysLeft: 0, tomorrow: 0, expired: true,
+    makeupTotal: 0,
+    makeupPaid: 0,
+    todayMakeup: 0
   });
   assert.deepEqual(schedule(book, d2), []);
 });
@@ -146,19 +167,25 @@ test('时钟拨回计划内：未来日期账目仍计入实支，预测不再�
   const book = plan(10000, [[d3, 3000], [d1, 1000], [d2, 900]]);
   assert.deepEqual(snapshot(book, d2), {
     remaining: 5100, spent: 4900, todaySpent: 900, limit: 2000, left: 1100,
-    over: 0, daysLeft: 3, tomorrow: 2550, expired: false
+    over: 0, daysLeft: 3, tomorrow: 2550, expired: false,
+    makeupTotal: 0,
+    makeupPaid: 0,
+    todayMakeup: 0
   });
-  assert.deepEqual(schedule(book, d2), [{ date: d3, limit: 2550 }, { date: d4, limit: 2550 }]);
+  assert.deepEqual(schedule(book, d2), [{ date: d3, limit: 2550, makeup: 0 }, { date: d4, limit: 2550, makeup: 0 }]);
 });
 
 test('时钟拨回开始日前：不扩展预算期，明天是首日时才有明日额度', () => {
   const book = plan(10000, [[d3, 2000]]);
   assert.deepEqual(snapshot(book, '2026-03-29'), {
     remaining: 8000, spent: 2000, todaySpent: 0, limit: 0, left: 0,
-    over: 0, daysLeft: 4, tomorrow: 0, expired: false
+    over: 0, daysLeft: 4, tomorrow: 0, expired: false,
+    makeupTotal: 0,
+    makeupPaid: 0,
+    todayMakeup: 0
   });
   assert.equal(snapshot(book, '2026-03-31').tomorrow, 2000);
-  assert.deepEqual(schedule(book, '2026-03-29'), [d1, d2, d3, d4].map(date => ({ date, limit: 2000 })));
+  assert.deepEqual(schedule(book, '2026-03-29'), [d1, d2, d3, d4].map(date => ({ date, limit: 2000, makeup: 0 })));
 });
 
 test('少量余分留在后面，预测不改写原计划及账目', () => {
@@ -167,7 +194,7 @@ test('少量余分留在后面，预测不改写原计划及账目', () => {
   Object.freeze(book.entries);
   Object.freeze(book);
   assert.deepEqual(schedule(book, d1), [
-    { date: d2, limit: 0 }, { date: d3, limit: 1 }, { date: d4, limit: 1 }
+    { date: d2, limit: 0, makeup: 0 }, { date: d3, limit: 1, makeup: 0 }, { date: d4, limit: 1, makeup: 0 }
   ]);
   assert.equal(snapshot(book, d1).remaining, 2);
 });
@@ -261,7 +288,10 @@ test('分摊跨越计划结束日时，过期后结清全款，避免结余虚�
   assert.equal(occupied(book, d3), 6000);
   assert.deepEqual(snapshot(book, d3), {
     remaining: 4000, spent: 6000, todaySpent: 0, limit: 0, left: 0,
-    over: 0, daysLeft: 0, tomorrow: 0, expired: true
+    over: 0, daysLeft: 0, tomorrow: 0, expired: true,
+    makeupTotal: 0,
+    makeupPaid: 0,
+    todayMakeup: 0
   });
 });
 
@@ -283,4 +313,86 @@ test('分摊与普通账目混用、叠加调整后总额守恒', () => {
 
   const total = Budget.schedule(book, d3).reduce((sum, row) => sum + row.limit, 0);
   assert.equal(total, 32000);
+});
+
+test('补回：把一天的超支按指定天数分摊到之后，每天额度先扣该日份额', () => {
+  const book = plan(100000, []);
+  book.end = addDays(d1, 9);   // 10 天，每天 10000
+  book.entries.push({ id: 'e', date: d1, amount: 40000, category: '餐饮', note: '', createdAt: 1 });
+  // 第 1 天花了 400，额度 100，超 300，用 3 天补回
+  const makeup = Budget.makeMakeup(book, d1, 30000, 3);
+  assert.deepEqual(makeup.from, d1);
+  assert.equal(makeup.start, d2);
+  assert.equal(makeup.end, d4);
+  assert.equal(makeup.span, 3);
+  assert.equal(makeup.amount, 30000);
+  book.makeups = [makeup];
+
+  assert.equal(Budget.makeupDue(makeup, d2), 10000);
+  assert.equal(Budget.makeupDue(makeup, d3), 10000);
+  assert.equal(Budget.makeupDue(makeup, d4), 10000);
+  assert.equal(Budget.makeupDue(makeup, addDays(d1, 4)), 0);
+  assert.equal(Budget.makeupDue(makeup, d1), 0);
+
+  // 第 2 天：剩余 60000，9 天，均分 6666，扣补回 10000 → 归零不低于 0
+  const day2 = snapshot(book, d2);
+  assert.equal(day2.todayMakeup, 10000);
+  assert.equal(day2.limit, 0);
+  assert.equal(day2.remaining, 60000);
+
+  // 第 5 天补回结束，额度恢复正常分配
+  const day5 = snapshot(book, addDays(d1, 4));
+  assert.equal(day5.todayMakeup, 0);
+  assert.equal(day5.makeupPaid, 30000);
+});
+
+test('补回：余分靠前，总额一分不差；不跨计划结束日', () => {
+  const book = plan(10000, []);
+  book.end = addDays(d1, 3);
+  const makeup = Budget.makeMakeup(book, d1, 100, 3);
+  const parts = [d2, d3, d4].map((iso) => Budget.makeupDue(makeup, iso));
+  assert.equal(parts.reduce((a, b) => a + b, 0), 100);
+
+  const nearEnd = plan(10000, []);
+  nearEnd.end = d3;
+  const clipped = Budget.makeMakeup(nearEnd, d1, 900, 30);
+  assert.equal(clipped.end, d3);
+  assert.equal(clipped.span, 2);
+  assert.equal(clipped.amount, 900);
+});
+
+test('补回不改变账目本身，只影响每日额度；删除补回即恢复', () => {
+  const book = plan(100000, []);
+  book.end = addDays(d1, 9);
+  book.entries.push({ id: 'e', date: d1, amount: 30000, category: '餐饮', note: '', createdAt: 1 });
+  const entriesBefore = JSON.parse(JSON.stringify(book.entries));
+  book.makeups = [Budget.makeMakeup(book, d1, 20000, 4)];
+
+  assert.deepEqual(book.entries, entriesBefore);
+  const withMakeup = snapshot(book, d2);
+  const withoutMakeup = snapshot({ ...book, makeups: [] }, d2);
+  assert.equal(withMakeup.remaining, withoutMakeup.remaining);
+  assert.ok(withMakeup.limit <= withoutMakeup.limit);
+
+  book.makeups = [];
+  assert.equal(snapshot(book, d2).todayMakeup, 0);
+  assert.equal(snapshot(book, d2).limit, withoutMakeup.limit);
+});
+
+test('补回与分摊、加钱共存时总额仍然守恒', () => {
+  const book = plan(100000, []);
+  book.end = addDays(d1, 9);
+  book.adjustments = [{ id: 'a', amount: 20000, createdAt: 1 }];
+  book.entries.push({ id: 's', date: d1, amount: 30000, spread: 3, category: '购物', note: '', createdAt: 2 });
+  book.makeups = [Budget.makeMakeup(book, d1, 5000, 2)];
+
+  const total = 100000 + 20000;
+  const day1 = snapshot(book, d1);
+  assert.equal(day1.todaySpent, 10000);
+  assert.equal(day1.remaining, total - 10000);
+
+  const rows = schedule(book, addDays(d1, 3));
+  const sum = rows.reduce((acc, row) => acc + row.limit, 0);
+  assert.ok(sum <= snapshot(book, addDays(d1, 3)).remaining);
+  rows.forEach((row) => assert.ok(row.limit >= 0));
 });

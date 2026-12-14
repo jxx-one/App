@@ -77,25 +77,81 @@
     return sum;
   }
 
+  // 超额补回：把某一天的超支按指定天数分摊到之后的日子。
+  // 记成一条独立记录，可追溯、可删除，不影响账目本身。
+  function makeMakeup(plan, dateISO, overCents, spanDays) {
+    const start = addDays(dateISO, 1);
+    const last = addDays(start, spanDays - 1);
+    const capped = last > plan.end ? plan.end : last;
+    const span = days(start, capped);
+    if (span < 1 || overCents <= 0) return null;
+    return {
+      id: `${dateISO}-makeup`,
+      from: dateISO,
+      start,
+      end: capped,
+      span,
+      amount: overCents
+    };
+  }
+
+  // 某个补回计划在指定日期要扣掉多少（余分靠前，保证总额精确）。
+  function makeupDue(makeup, iso) {
+    if (!makeup) return 0;
+    const offset = days(makeup.start, iso) - 1;
+    if (offset < 0 || offset >= makeup.span) return 0;
+    const base = Math.floor(makeup.amount / makeup.span);
+    return base + (offset < makeup.amount % makeup.span ? 1 : 0);
+  }
+
+  // 截至某天，所有补回计划累计应扣多少（含该天）。
+  function makeupsBefore(plan, iso) {
+    let sum = 0;
+    for (const item of plan.makeups || []) {
+      const span = item.span || 0;
+      if (span < 1) continue;
+      const passed = days(item.start, iso);
+      if (passed <= 0) continue;
+      const n = Math.min(passed, span);
+      sum += Math.floor(item.amount / span) * n + Math.min(item.amount % span, n);
+    }
+    return sum;
+  }
+
   function snapshot(plan, todayISO = today()) {
     let todaySpent = 0;
     // 拨回时钟后，已有的未来日期账目仍是实支，不在预测中再扣一次。
     for (const entry of plan.entries) todaySpent += share(entry, todayISO);
     const spent = occupied(plan, todayISO);
-    const remaining = plan.total + adjustments(plan) - spent;
     const expired = todayISO > plan.end;
     // 计划结束后不再有“今日”的概念，分摊的余下份额已在 occupied 中结清。
     if (expired) todaySpent = 0;
+
+    // 补回不扣“剩余”：超支早已计入 spent。它只是在指定天数里压低当日额度，
+    // 让日子先紧后松；这几天少花的钱留在余额里，补回结束后水位自然回到原水平。
+    let todayMakeup = 0;
+    if (!expired) {
+      for (const item of plan.makeups || []) todayMakeup += makeupDue(item, todayISO);
+    }
+    const makeupPaid = expired ? 0 : makeupsBefore(plan, addDays(todayISO, -1));
+
+    const remaining = plan.total + adjustments(plan) - spent;
     const started = todayISO >= plan.start;
     const daysLeft = days(started ? todayISO : plan.start, plan.end);
-    const limit = started ? quota(remaining + todaySpent, daysLeft) : 0;
-    const tomorrow = started ? quota(remaining, daysLeft - 1)
-      : addDays(todayISO, 1) === plan.start ? quota(remaining, daysLeft) : 0;
+    // 先按剩余均分，再减掉今天该补回的份额，不低于 0。
+    const limit = started ? Math.max(0, quota(remaining + todaySpent, daysLeft) - todayMakeup) : 0;
+    const nextMakeup = addDays(todayISO, 1) === plan.start ? 0
+      : (plan.makeups || []).reduce((sum, item) => sum + makeupDue(item, addDays(todayISO, 1)), 0);
+    const tomorrow = started
+      ? Math.max(0, quota(remaining, daysLeft - 1) - nextMakeup)
+      : addDays(todayISO, 1) === plan.start ? Math.max(0, quota(remaining, daysLeft)) : 0;
     return {
       remaining, spent, todaySpent, limit,
       left: Math.max(0, limit - todaySpent),
       over: Math.max(0, todaySpent - limit),
-      daysLeft, tomorrow, expired
+      daysLeft, tomorrow, expired,
+      todayMakeup, makeupPaid,
+      makeupTotal: (plan.makeups || []).reduce((sum, item) => sum + item.amount, 0)
     };
   }
 
@@ -106,8 +162,11 @@
     const count = days(first, plan.end);
     const result = [];
     for (let i = 0; i < count; i++) {
-      const limit = quota(remaining, count - i);
-      result.push({ date: addDays(first, i), limit });
+      const date = addDays(first, i);
+      let due = 0;
+      for (const item of plan.makeups || []) due += makeupDue(item, date);
+      const limit = Math.max(0, quota(remaining, count - i) - due);
+      result.push({ date, limit, makeup: due });
       remaining -= limit;
     }
     return result;
@@ -115,7 +174,8 @@
 
   const Budget = {
     parseMoney, format, today, addDays, days, validDate,
-    adjustments, share, occupied, snapshot, schedule
+    adjustments, share, occupied, snapshot, schedule,
+    makeMakeup, makeupDue, makeupsBefore
   };
   if (typeof window !== 'undefined') window.Budget = Budget;
   if (typeof module !== 'undefined' && module.exports) module.exports = Budget;

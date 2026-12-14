@@ -30,8 +30,12 @@ targets:
       - path: iOS
         excludes:
           - WebResources.sh
+          - DailyPocket.entitlements
       - path: Assets.xcassets
         optional: true
+    dependencies:
+      - target: DailyPocketWidget
+        embed: true
     postCompileScripts:
       - name: Copy local Web resources
         script: /bin/sh "${PROJECT_DIR}/iOS/WebResources.sh"
@@ -40,3 +44,21 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.dailypocket.app
         PRODUCT_NAME: DailyPocket
         INFOPLIST_KEY_CFBundleDisplayName: "日余"
+        CODE_SIGN_ENTITLEMENTS: iOS/DailyPocket.entitlements
+
+  DailyPocketWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: iOSWidget
+        excludes:
+          - Support
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dailypocket.app.widget
+        PRODUCT_NAME: DailyPocketWidget
+        INFOPLIST_FILE: iOSWidget/Support/Info.plist
+        GENERATE_INFOPLIST_FILE: "NO"
+        CODE_SIGN_ENTITLEMENTS: iOSWidget/Support/DailyPocketWidget.entitlements
+        SKIP_INSTALL: "YES"
+        TARGETED_DEVICE_FAMILY: "1"
