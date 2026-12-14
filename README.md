@@ -28,16 +28,21 @@ node --test "tests/**/*.test.js"
 ## 上传到 GitHub 并获取构建产物
 
 1. 在 GitHub 创建一个空的新仓库。**避免公开发布个人账本**：源码不含数据，但后续不要把 `ledger.json` 或个人账单附加到仓库或问题反馈。
-2. 安装 Windows 版 [Git](https://git-scm.com/download/win)。在项目根目录打开 PowerShell，依次运行（替换成你自己的仓库 HTTPS 地址）：
+2. 安装 Windows 版 [Git](https://git-scm.com/download/win)。在项目根目录（能看到 `project.yml`、`Web`、`iOS` 的那一层）打开 PowerShell **或 CMD**，**逐行输入并回车**（每行一条命令，不要把多条写在同一行：CMD 不认分号 `;`）：
 
-```powershell
-git init
-git branch -M main
+```bat
+git init -b main
 git add .
 git commit -m "Initial DailyPocket iOS app"
 git remote add origin https://github.com/你的用户名/你的仓库名.git
 git push -u origin main
 ```
+
+   如果你已经建过仓库，跳过 `git init -b main`。`git commit` 若提示需要身份，先执行：
+   `git config --global user.name "你的名字"` 和 `git config --global user.email "你的邮箱"`。
+   若 push 报 `Recv failure: Connection was reset`（国内网络常见），说明需要代理，例如 Clash 默认端口：
+   `git config --local http.proxy http://127.0.0.1:7890`，成功后可 `git config --local --unset http.proxy` 取消。
+   项目自带 `.gitattributes`，保证 `iOS/WebResources.sh` 在任何系统上都是 LF，不会因为换行变成 CRLF 而在 macOS 上执行失败。
 
 3. 打开 GitHub 仓库的 **Actions** 标签，进入 **DailyPocket iOS** 工作流。每次推送会自动跑 JavaScript 测试、生成 Xcode 工程、在 macOS 上构建，并发布一个保留 30 天的构建产物。
 4. 打开最新运行，向下到 **Artifacts**，下载 `DailyPocket-unsigned-ipa`；解压后可看到 `DailyPocket-unsigned.ipa`。
