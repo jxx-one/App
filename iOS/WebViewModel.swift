@@ -42,6 +42,35 @@ final class WebViewModel: ObservableObject {
     }
 }
 
+// 深/浅两套网页底色：WKWebView 的 prefers-color-scheme 会自动跟随系统，
+// 这里只需保证加载中、回弹和兜底页不露白。
+private enum PocketWebBackground {
+    static func color(for style: UIUserInterfaceStyle) -> UIColor {
+        style == .dark
+            ? UIColor(red: 18.0 / 255.0, green: 24.0 / 255.0, blue: 20.0 / 255.0, alpha: 1)
+            : UIColor(red: 245.0 / 255.0, green: 246.0 / 255.0, blue: 241.0 / 255.0, alpha: 1)
+    }
+
+    static func hex(for style: UIUserInterfaceStyle) -> String {
+        style == .dark ? "#121814" : "#F5F6F1"
+    }
+
+    static func fallbackHTML(for style: UIUserInterfaceStyle) -> String {
+        let hex = hex(for: style)
+        return "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\"><meta name=\"theme-color\" content=\"\(hex)\"><style>html,body{margin:0;min-height:100%;background:\(hex)}</style></head><body></body></html>"
+    }
+}
+
+// 跟随系统外观实时刷新背景色，避免深色模式下闪白。
+private final class PocketWebView: WKWebView {
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        guard traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
+        backgroundColor = PocketWebBackground.color(for: traitCollection.userInterfaceStyle)
+        scrollView.backgroundColor = backgroundColor
+    }
+}
+
 struct WebViewScreen: UIViewRepresentable {
     @ObservedObject var model: WebViewModel
 
@@ -55,8 +84,8 @@ struct WebViewScreen: UIViewRepresentable {
             name: "ledger"
         )
 
-        let webView = WKWebView(frame: .zero, configuration: configuration)
-        webView.backgroundColor = UIColor(red: 245.0 / 255.0, green: 246.0 / 255.0, blue: 241.0 / 255.0, alpha: 1)
+        let webView = PocketWebView(frame: .zero, configuration: configuration)
+        webView.backgroundColor = PocketWebBackground.color(for: webView.traitCollection.userInterfaceStyle)
         webView.scrollView.backgroundColor = webView.backgroundColor
         webView.isOpaque = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
@@ -77,7 +106,7 @@ struct WebViewScreen: UIViewRepresentable {
         } else {
             // The Web folder is installed later. Keep the temporary fallback local and blank.
             webView.loadHTMLString(
-                "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\"><meta name=\"theme-color\" content=\"#F5F6F1\"><style>html,body{margin:0;min-height:100%;background:#F5F6F1}</style></head><body></body></html>",
+                PocketWebBackground.fallbackHTML(for: webView.traitCollection.userInterfaceStyle),
                 baseURL: URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
             )
         }

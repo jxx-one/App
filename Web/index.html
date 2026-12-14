@@ -3,10 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#f5f6f1">
+  <meta name="theme-color" content="#f5f6f1" id="theme-color">
+  <script>
+    // 深色下启动瞬间就给出正确主题色，别等 JS 异步读完账本再改，避免顶栏先白一下。
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      document.getElementById('theme-color').setAttribute('content', '#121814');
+    }
+  </script>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <title>日余 · 每日预算</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="features.css">
+  <link rel="stylesheet" href="theme-dark.css">
 </head>
 <body>
   <div class="app-shell">
@@ -82,6 +90,13 @@
     <form id="expense-form" novalidate>
       <label class="field-label" for="expense-amount">花了多少</label>
       <div class="amount-input-wrap"><span>¥</span><input id="expense-amount" inputmode="decimal" autocomplete="off" placeholder="0.00" required></div>
+      <div class="calc-keys" data-calc-target="expense-amount" role="group" aria-label="金额计算器">
+        <button type="button" class="calc-key" data-calc="+">＋ 加</button>
+        <button type="button" class="calc-key" data-calc="-">－ 减</button>
+        <button type="button" class="calc-key" data-calc="back" aria-label="删除一位">⌫</button>
+        <button type="button" class="calc-key" data-calc="clear">清空</button>
+      </div>
+      <p class="amount-preview hidden" id="amount-preview"></p>
       <div class="expense-warning hidden" id="expense-warning"><span class="warning-mark">!</span><div><strong>会超出今日额度</strong><p id="expense-warning-copy">记下后，日余会自动重算之后的额度。</p></div></div>
       <label class="field-label">分类</label>
       <div class="category-grid" id="category-grid">
@@ -111,10 +126,24 @@
     <div class="sheet-header"><div><p class="section-kicker">我的预算</p><h2 id="plan-title">预算计划</h2></div><button class="close-button" data-close="plan-sheet" aria-label="关闭">×</button></div>
     <form id="plan-form" novalidate>
       <div class="plan-total-card"><span>这段时间准备花</span><div class="plan-total-input"><span>¥</span><input id="plan-total" inputmode="decimal" autocomplete="off" placeholder="0.00" required></div><small>日余会把它平均分给计划中的每一天</small></div>
+      <div class="calc-keys" data-calc-target="plan-total" role="group" aria-label="总预算计算器">
+        <button type="button" class="calc-key" data-calc="+">＋ 加</button>
+        <button type="button" class="calc-key" data-calc="-">－ 减</button>
+        <button type="button" class="calc-key" data-calc="back" aria-label="删除一位">⌫</button>
+        <button type="button" class="calc-key" data-calc="clear">清空</button>
+      </div>
+      <p class="amount-preview hidden" id="plan-preview"></p>
       <div class="field-row"><div class="field-group"><label class="field-label">开始日期</label><div class="date-field" data-target="plan-start" tabindex="0" role="button" aria-haspopup="dialog" aria-label="选择开始日期"><span id="plan-start-text">今天</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v3M16 4v3M4 9h16M5 6h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z"/></svg></div><input type="hidden" id="plan-start"></div><div class="field-group"><label class="field-label">结束日期</label><div class="date-field" data-target="plan-end" tabindex="0" role="button" aria-haspopup="dialog" aria-label="选择结束日期"><span id="plan-end-text">今天</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v3M16 4v3M4 9h16M5 6h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z"/></svg></div><input type="hidden" id="plan-end"></div></div>
       <div class="adjust-block hidden" id="adjust-block">
         <div class="adjust-head"><div><p class="field-label">本期总额</p><strong id="adjust-total">¥0.00</strong></div><div class="adjust-delta"><span>已调整</span><strong id="adjust-delta">+¥0.00</strong></div></div>
         <div class="adjust-row"><div class="amount-input-wrap small"><span>¥</span><input id="adjust-amount" inputmode="decimal" autocomplete="off" placeholder="金额"></div><button type="button" class="ghost-button" id="adjust-add">加进预算</button><button type="button" class="ghost-button" id="adjust-minus">扣减</button></div>
+        <div class="calc-keys" data-calc-target="adjust-amount" role="group" aria-label="调整金额计算器">
+          <button type="button" class="calc-key" data-calc="+">＋ 加</button>
+          <button type="button" class="calc-key" data-calc="-">－ 减</button>
+          <button type="button" class="calc-key" data-calc="back" aria-label="删除一位">⌫</button>
+          <button type="button" class="calc-key" data-calc="clear">清空</button>
+        </div>
+        <p class="amount-preview hidden" id="adjust-preview"></p>
         <p class="spread-note" id="adjust-note">中途发工资、临时调整，都可以加进来。</p>
       </div>
       <p class="form-error hidden" id="plan-error"></p>
@@ -131,7 +160,33 @@
 
   <section class="sheet tall-sheet hidden" id="expenses-sheet" role="dialog" aria-modal="true" aria-labelledby="expenses-title">
     <div class="sheet-handle"></div><div class="sheet-header"><div><p class="section-kicker">全部明细</p><h2 id="expenses-title">全部账单</h2></div><button class="close-button" data-close="expenses-sheet" aria-label="关闭">×</button></div>
-    <div class="all-expenses-list" id="all-expenses-list"></div>
+    <div class="expenses-body">
+      <div class="expenses-tools">
+        <div class="search-field">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.6"/><path d="m16 16 4.2 4.2"/></svg>
+          <input id="expense-search" type="search" autocomplete="off" placeholder="搜备注、分类或金额" aria-label="搜索账单">
+          <button type="button" class="search-clear hidden" id="expense-search-clear" aria-label="清空搜索">×</button>
+        </div>
+        <div class="filter-chips" id="filter-chips" role="group" aria-label="按分类筛选">
+          <button type="button" class="filter-chip on" data-filter="all">全部</button>
+          <button type="button" class="filter-chip" data-filter="餐饮">餐饮</button>
+          <button type="button" class="filter-chip" data-filter="交通">交通</button>
+          <button type="button" class="filter-chip" data-filter="购物">购物</button>
+          <button type="button" class="filter-chip" data-filter="娱乐">娱乐</button>
+          <button type="button" class="filter-chip" data-filter="居住">居住</button>
+          <button type="button" class="filter-chip" data-filter="其他">其他</button>
+        </div>
+        <div class="filter-range">
+          <div class="date-field filter-date" data-target="filter-start" tabindex="0" role="button" aria-haspopup="dialog" aria-label="筛选起始日期"><span id="filter-start-text">不限日期</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v3M16 4v3M4 9h16M5 6h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z"/></svg></div>
+          <span class="filter-dash">至</span>
+          <div class="date-field filter-date" data-target="filter-end" tabindex="0" role="button" aria-haspopup="dialog" aria-label="筛选截止日期"><span id="filter-end-text">不限日期</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v3M16 4v3M4 9h16M5 6h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z"/></svg></div>
+          <input type="hidden" id="filter-start">
+          <input type="hidden" id="filter-end">
+        </div>
+        <div class="filter-summary"><span id="filter-summary">暂无账单</span><button type="button" class="text-button hidden" id="filter-clear">清除筛选 <span>↺</span></button></div>
+      </div>
+      <div class="list-scroll"><div class="all-expenses-list" id="all-expenses-list"></div></div>
+    </div>
   </section>
 
   <section class="sheet tall-sheet hidden" id="quick-sheet" role="dialog" aria-modal="true" aria-labelledby="quick-title">
@@ -155,6 +210,8 @@
       </div>
       <div class="calendar-week" aria-hidden="true"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
       <div class="calendar-grid" id="calendar-grid"></div>
+      <div class="calendar-legend hidden" id="calendar-legend"><span>花得少</span><i class="legend-l1"></i><i class="legend-l2"></i><i class="legend-l3"></i><span>花得多</span><i class="legend-over"></i><span>超额度</span></div>
+      <p class="calendar-note" id="calendar-note">选择日期后，日余会把账单记到这一天。</p>
       <div class="calendar-actions"><button class="ghost-button" type="button" data-cal="today">回到今天</button><button class="ghost-button" type="button" data-cal="close">取消</button></div>
     </div>
   </section>

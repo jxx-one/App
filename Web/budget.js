@@ -10,6 +10,34 @@
     return cents > 0 && cents <= 9999999999 ? cents : null;
   }
 
+  // 计算器式输入：只认数字、小数点和 + -，按顺序算完（不处理乘除和括号）。
+  // "8+25+12" => 4500 分；单个金额仍走 parseMoney 的严格规则。
+  // 空格只允许出现在运算符两侧（"8 + 25"），数字中间有空格一律判非法：
+  // "8 25" 若被并成 "825" 会静默算成 825 元，比直接报错危险得多。
+  function parseExpression(text) {
+    if (typeof text !== 'string') return null;
+    const trimmed = text.trim();
+    if (!trimmed) return null;
+    const input = trimmed.replace(/[＋﹢]/g, '+').replace(/[－﹣−]/g, '-');
+    if (!/^[0-9.]+\s*(?:[+\-]\s*[0-9.]+\s*)*$/.test(input)) return null;
+    // 运算符周围的空格可以忽略，数字内部的不行（上面已保证结构）。
+    const compact = input.replace(/\s*([+\-])\s*/g, '$1');
+    const parts = compact.match(/[+\-]?[0-9.]+/g) || [];
+    let total = 0;
+    for (const part of parts) {
+      const sign = part[0] === '-' ? -1 : 1;
+      const digits = part.replace(/^[+\-]/, '');
+      // 算式里的 0 是合法书写（"0+8"），但整体结果仍必须为正。
+      const cents = parseMoney(digits);
+      if (cents == null) {
+        if (/^0+(?:\.0{1,2})?$/.test(digits)) continue;
+        return null;
+      }
+      total += sign * cents;
+    }
+    return total > 0 && total <= 9999999999 ? total : null;
+  }
+
   function format(cents) {
     const value = Math.abs(cents);
     const yuan = String(Math.floor(value / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -172,8 +200,22 @@
     return result;
   }
 
+  // 计算器按键拼接：把运算符接到已输入内容末尾。
+  // 1) 末尾已有运算符时替换成新按的，不会拼出 "8++25"；
+  // 2) 末尾是小数点时先补 0，避免 "8.+25"；
+  // 3) 全角加减号统一成半角，和 parseExpression 的口径一致；
+  // 4) 还没有金额时按运算符无意义，原样返回。
+  function appendOperator(value, op) {
+    const current = typeof value === 'string' ? value : '';
+    const tail = current.replace(/[＋﹢－﹣−]/g, (ch) => (/[＋﹢]/.test(ch) ? '+' : '-'));
+    if (!tail) return current;
+    if (/[+\-]$/.test(tail)) return tail.slice(0, -1) + op;
+    if (/\.$/.test(tail)) return tail + '0' + op;
+    return tail + op;
+  }
+
   const Budget = {
-    parseMoney, format, today, addDays, days, validDate,
+    parseMoney, parseExpression, appendOperator, format, today, addDays, days, validDate,
     adjustments, share, occupied, snapshot, schedule,
     makeMakeup, makeupDue, makeupsBefore
   };

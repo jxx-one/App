@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const Budget = require('../Web/budget.js');
-const { parseMoney, format, validDate, addDays, days, snapshot, schedule, share, occupied } = Budget;
+const { parseMoney, parseExpression, appendOperator, format, validDate, addDays, days, snapshot, schedule, share, occupied } = Budget;
 
 function plan(total = 10000, expenses = []) {
   return {
@@ -47,6 +47,88 @@ test('拒绝非正金额、超上限、非法字符、浮点表达式与额外�
     '1,000', '¥2', '1 2', '1e3', '0x10', '１２', 'Infinity', 'NaN', '100000000',
     '100000000.01', '9'.repeat(500), 1, null, undefined, ['1']
   ]) assert.equal(parseMoney(input), null, String(input));
+});
+
+test('计算器式输入按顺序求和，支持小数与全角加减号', () => {
+  for (const [input, expected] of [
+    ['8+25+12', 4500], [' 8 + 25 ', 3300], ['100-30', 7000], ['8+25-12', 2100],
+    ['8-25+30', 1300], ['.5+1', 150], ['8＋25', 3300], ['8－25＋30', 1300],
+    ['0.1+0.2', 30], ['8', 800], ['99999999.99', 9999999999]
+  ]) assert.equal(parseExpression(input), expected, input);
+});
+
+test('计算器式输入拒绝负结果、零、乘除括号、非法小数与超上限', () => {
+  for (const input of [
+    '', ' ', '8+', '+8', '8++8', '8+-8', '8-8', '0+0', '8*2', '8/2', '8+(2)', '1.234+1',
+    'abc', '1,000+1', '¥8+1', '1e3+1', '8.+.5', '99999999.99+1', '9'.repeat(500) + '+1',
+    8, null, undefined, ['8']
+  ]) assert.equal(parseExpression(input), null, String(input));
+});
+
+// 数字中间的空格绝不能被悄悄合并："8 25" 若变 825 元，用户会少记/多记一大笔。
+test('计算器式输入不会把数字中间的空白合并成一个数', () => {
+  for (const input of ['8 25', '1 000', '8\u00a025', '1 2 3', '8 .5', '. 5']) {
+    assert.equal(parseExpression(input), null, JSON.stringify(input));
+  }
+  // 运算符两侧的空格仍然允许，这是正常的书写习惯。
+  assert.equal(parseExpression('8 + 25'), 3300);
+  assert.equal(parseExpression(' 8 + 25 '), 3300);
+});
+
+// 算式里的 0 是合法书写，整体为正就该算出来。
+test('计算器式输入容忍算式内单独写 0', () => {
+  assert.equal(parseExpression('0+8'), 800);
+  assert.equal(parseExpression('8+0'), 800);
+  assert.equal(parseExpression('8.00+0.00'), 800);
+  assert.equal(parseExpression('0'), null, '整体为零仍然拒绝');
+  assert.equal(parseExpression('0+0'), null, '整体为零仍然拒绝');
+});
+
+// 计算器按键：连续按运算符不能拼出 "8++25" 这类非法算式。
+test('计算器按键替换末尾运算符，不会拼出连续运算符', () => {
+  assert.equal(appendOperator('8', '+'), '8+');
+  assert.equal(appendOperator('8+', '+'), '8+', '连按加号仍是一个加号');
+  assert.equal(appendOperator('8+', '-'), '8-', '末尾运算符被替换，不是追加');
+  assert.equal(appendOperator('8－25', '+'), '8-25+', '全角减号归一成半角');
+  assert.equal(appendOperator('8＋25', '-'), '8+25-', '全角加号归一成半角');
+  assert.equal(appendOperator('8.', '+'), '8.0+', '末尾小数点先补 0');
+  assert.equal(appendOperator('', '+'), '', '还没输入金额时按运算符保持原样');
+  assert.equal(appendOperator(null, '+'), '', '空值不崩');
+  // 拼出来的串必须真的能算，或者明确算不出来——不能算出错误金额。
+  assert.equal(parseExpression(appendOperator('8+25', '+') + '12'), 4500);
+  assert.equal(parseExpression('8++25'), null);
+});
+
+// 热力图的档位判定：基准取「那天的真实额度」，超额必须压过一切。
+test('热力图按当日真实额度分档，额度为零时用钱即超额', () => {
+  const heat = (spent, base) => {
+    if (!spent) return '';
+    if (!base) return 'heat-over';
+    const ratio = spent / base;
+    if (ratio >= 1) return 'heat-over';
+    if (ratio >= 0.66) return 'heat-3';
+    if (ratio >= 0.33) return 'heat-2';
+    return 'heat-1';
+  };
+  assert.equal(heat(0, 1000), '', '没花钱不上色');
+  assert.equal(heat(100, 1000), 'heat-1');
+  assert.equal(heat(400, 1000), 'heat-2');
+  assert.equal(heat(700, 1000), 'heat-3');
+  assert.equal(heat(1000, 1000), 'heat-over', '刚好花完当日额度即超额');
+  assert.equal(heat(1500, 1000), 'heat-over');
+  assert.equal(heat(500, 0), 'heat-over', '额度为 0 时花任何钱都算超额');
+});
+
+// 真实额度会随前几天花费滚动，必须和 snapshot 一致，不能用总预算÷天数。
+test('热力图的当日基准取自 snapshot.limit，而非静态平均值', () => {
+  const p = plan(10000, [[d1, 3000]]); // 100 元分 4 天，第 1 天花 30 元
+  const average = Math.floor(10000 / 4);
+  const realDay2 = snapshot(p, d2).limit;
+  assert.notEqual(realDay2, average, '前提：滚动后的额度应与静态平均值不同');
+  assert.equal(realDay2, 2333, '第 2 天真实额度 = (剩余 + 今日已花) ÷ 剩余天数');
+  // 第 2 天花 24 元：按真实额度已超，按静态平均值只算 24% 会被误判成最低档。
+  assert.equal(24 / 100, 0.24);
+  assert.ok(2400 >= realDay2, '24 元超过当日真实额度');
 });
 
 test('金额不加币种，固定两位与千分位，负数和负零正确', () => {

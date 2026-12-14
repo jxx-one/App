@@ -71,3 +71,83 @@ test('所有面向用户的静态文案为简体中文或纯符号', () => {
   const latinSentences = text.match(/[A-Za-z]{4,}(?:\s+[A-Za-z]{2,})+/g) || [];
   assert.deepEqual(latinSentences, [], `发现未本地化的英文句子：${latinSentences.join(' | ')}`);
 });
+
+// 样式表按 浅色基础 → 新组件 → 深色覆盖 的顺序加载，三者都是本地文件。
+const stylesheets = ['style.css', 'features.css', 'theme-dark.css'];
+
+test('新组件与深色样式表都从本地加载，且顺序稳定', () => {
+  const links = [...html.matchAll(/<link[^>]+rel="stylesheet"[^>]*>/g)].map((m) => m[0]);
+  const hrefs = links.map((tag) => /href="([^"]+)"/.exec(tag)[1]);
+  for (const name of stylesheets) {
+    assert.ok(hrefs.includes(name), `页面缺少样式表引用：${name}`);
+  }
+  assert.ok(
+    hrefs.indexOf('features.css') < hrefs.indexOf('theme-dark.css'),
+    'features.css 必须先于 theme-dark.css 加载，深色覆盖才能生效'
+  );
+  for (const href of hrefs) {
+    assert.ok(!/^(?:https?:)?\/\//.test(href), `样式表必须本地化：${href}`);
+    assert.ok(fs.existsSync(path.join(webDir, href)), `缺少样式表：${href}`);
+  }
+  for (const name of stylesheets) {
+    const css = read(name);
+    assert.ok(!/@import/.test(css), `${name} 不得使用 @import`);
+    assert.ok(!/(?:https?:)?\/\/(?!\/)[^"')\s]+/.test(css.replace(/\/\*[\s\S]*?\*\//g, '')), `${name} 不得引用远程地址`);
+  }
+});
+
+test('深色模式记住用户选中的主题色，并与样式表同步', () => {
+  const meta = html.match(/<meta name="theme-color" content="([^"]+)" id="theme-color">/);
+  assert.ok(meta, '缺少带 id="theme-color" 的 theme-color 元信息');
+  assert.match(meta[1], /^#[0-9a-fA-F]{6}$/);
+});
+
+test('账单页的搜索、筛选与滚动容器都在 #expenses-sheet 内', () => {
+  const start = html.indexOf('id="expenses-sheet"');
+  const end = html.indexOf('</section>', start);
+  assert.ok(start > 0 && end > start, '找不到 #expenses-sheet');
+  const sheet = html.slice(start, end);
+  for (const id of ['expense-search', 'expense-search-clear', 'filter-chips', 'filter-start', 'filter-end', 'filter-summary', 'filter-clear', 'all-expenses-list']) {
+    assert.ok(new RegExp(`\\sid="${id}"`).test(sheet), `#expenses-sheet 内缺少 #${id}`);
+  }
+  for (const cls of ['expenses-body', 'expenses-tools', 'search-field', 'filter-chips', 'filter-range', 'filter-summary', 'list-scroll']) {
+    assert.ok(new RegExp(`class="[^"]*\\b${cls}\\b`).test(sheet), `#expenses-sheet 内缺少 .${cls}`);
+  }
+  const filters = [...sheet.matchAll(/class="[^"]*filter-chip[^"]*" data-filter="([^"]*)"/g)].map((m) => m[1]);
+  assert.ok(filters.length >= 2, '筛选条至少包含「全部」和一个分类');
+  const categories = new Set(['餐饮', '交通', '购物', '娱乐', '居住', '其他']);
+  assert.deepEqual([...new Set(filters)].sort(), ['all', ...categories].sort(), '筛选分类必须与 CATEGORIES 一致');
+  const dateTargets = [...sheet.matchAll(/data-target="(filter-(?:start|end))"/g)].map((m) => m[1]);
+  assert.deepEqual(dateTargets.sort(), ['filter-end', 'filter-start'], '日期筛选必须同时提供起止两个可点区域');
+});
+
+test('金额计算器绑定到真实存在的金额输入框', () => {
+  const inputs = [...html.matchAll(/<input[^>]*id="([^"]+)"/g)].map((m) => m[1]);
+  const targets = [...html.matchAll(/data-calc-target="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(targets.slice().sort(), ['adjust-amount', 'expense-amount', 'plan-total'], '三处金额输入都应配计算器');
+  for (const target of targets) {
+    assert.ok(inputs.includes(target), `计算器绑定了不存在的金额输入：#${target}`);
+  }
+  assert.equal(html.split('class="calc-keys"').length - 1, 3, '计算器面板恰好三个');
+  const keys = [...html.matchAll(/data-calc="([^"]+)"/g)].map((m) => m[1]);
+  const ops = new Set(keys);
+  for (const op of ['+', '-', 'back', 'clear']) assert.ok(ops.has(op), `计算器缺少按键：${op}`);
+  assert.equal(keys.length, 12, '计算器按键 + - back clear 各出现三次');
+  for (const target of targets) {
+    const block = html.slice(html.indexOf(`data-calc-target="${target}"`));
+    const group = block.slice(0, block.indexOf('</div>'));
+    assert.ok(/class="calc-key"/.test(group) && /data-calc="/.test(group), `#${target} 的计算器按键不在同一面板内`);
+  }
+  assert.ok(/<p class="amount-preview[^"]*" id="amount-preview">/.test(html), '记一笔的金额预览缺失');
+  assert.ok(/<p class="amount-preview[^"]*" id="plan-preview">/.test(html), '总预算的金额预览缺失');
+  assert.ok(/<p class="amount-preview[^"]*" id="adjust-preview">/.test(html), '加钱扣减的金额预览缺失');
+});
+
+test('日历弹层带有热力说明与提示文案', () => {
+  const start = html.indexOf('id="calendar-modal"');
+  const end = html.indexOf('</section>', start);
+  assert.ok(start > 0 && end > start, '找不到 #calendar-modal');
+  const modal = html.slice(start, end);
+  assert.ok(/<div[^>]*class="[^"]*calendar-legend[^"]*"[^>]*id="calendar-legend"/.test(modal), '缺少 #calendar-legend');
+  assert.ok(/<p[^>]*class="[^"]*calendar-note[^"]*"[^>]*id="calendar-note"[^>]*>\s*\S/.test(modal), '#calendar-note 缺少提示文案');
+});

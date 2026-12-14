@@ -15,6 +15,8 @@
   const MAX_QUICKS = 8;
   const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
   const safeText = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+  // 所有金额输入都支持「8+25+12」这种算式，单个金额与以前完全一致。
+  const amountValue = (text) => Budget.parseExpression(text);
 
   let book = Book.empty();
   let currentCategory = '餐饮';
@@ -24,6 +26,7 @@
   let calendarCursor = null;
   let pendingExpense = null;
   let pendingConfirmAction = null;
+  let expenseFilter = { keyword: '', category: 'all', start: '', end: '' };
 
   const currentPlan = () => book.plan;
   const today = () => Budget.today();
@@ -172,7 +175,7 @@
     const result = [];
     for (const row of rows) {
       const name = row.querySelector('[data-field="name"]').value.trim();
-      const amount = Budget.parseMoney(row.querySelector('[data-field="amount"]').value);
+      const amount = amountValue(row.querySelector('[data-field="amount"]').value);
       const category = row.querySelector('[data-field="category"]').value;
       if (!name && !amount) continue;
       if (!name) return { error: '有一项没写名称' };
@@ -202,7 +205,9 @@
     const current = $('#' + targetId).value;
     calendarCursor = (Budget.validDate(current) ? current : today()).slice(0, 7);
     $('#calendar-sub').textContent = targetId === 'expense-date' ? '记账日期'
-      : targetId === 'plan-start' ? '开始日期' : '结束日期';
+      : targetId === 'plan-start' ? '开始日期'
+      : targetId === 'plan-end' ? '结束日期'
+      : targetId === 'filter-start' ? '筛选起始日期' : '筛选截止日期';
     renderCalendar();
     $('#calendar-modal').classList.remove('hidden');
   }
@@ -233,14 +238,51 @@
       const date = new Date(year, month, nextMonthDay++);
       cells.push({ iso: isoOf(date), day: date.getDate(), out: true });
     }
+    renderCalendarGrid(cells, selected, nowIso);
+  }
+
+  // 日历热力图：按当天实际花掉的钱，相对「那天的真实额度」分四档。
+  // 基准必须用 Budget.snapshot(plan, iso).limit，而不是总预算÷天数：
+  // 真实额度会随前几天的花费滚动重算，也会被补回压低，两者经常不等。
+  function heatOfSpent(spent, base) {
+    if (!spent) return '';
+    // 额度为 0（预算极小或已扣完）时，只要这天花了钱就算超额。
+    if (!base) return 'heat-over';
+    const ratio = spent / base;
+    if (ratio >= 1) return 'heat-over';
+    if (ratio >= 0.66) return 'heat-3';
+    if (ratio >= 0.33) return 'heat-2';
+    return 'heat-1';
+  }
+
+  // 某天的真实额度；计划外或还没开始的日期返回 0，不参与上色。
+  function dayLimit(plan, iso) {
+    if (!plan || !iso || iso < plan.start || iso > plan.end) return 0;
+    return Budget.snapshot(plan, iso).limit;
+  }
+
+  function renderCalendarGrid(cells, selected, nowIso) {
+    const plan = currentPlan();
+    // 有没有基准只取决于「计划里有没有可用额度」，与某一天是否为 0 无关。
+    const hasPlan = Boolean(plan);
+    const spentOn = (iso) => (plan ? plan.entries.reduce((sum, entry) => sum + Budget.share(entry, iso), 0) : 0);
     const html = cells.map((cell) => {
       const classes = ['calendar-day'];
       if (cell.out) classes.push('out');
       if (cell.iso === nowIso) classes.push('today');
       if (cell.iso === selected) classes.push('selected');
-      return `<button type="button" class="${classes.join(' ')}" data-iso="${cell.iso}" aria-label="${cnDate(cell.iso)}">${cell.day}</button>`;
+      const inPlan = hasPlan && !cell.out && cell.iso >= plan.start && cell.iso <= plan.end;
+      const spent = inPlan ? spentOn(cell.iso) : 0;
+      const heat = inPlan ? heatOfSpent(spent, dayLimit(plan, cell.iso)) : '';
+      if (heat) classes.push(heat);
+      const label = heat ? cnDate(cell.iso) + '，已花 ¥' + money(spent) : cnDate(cell.iso);
+      return '<button type="button" class="' + classes.join(' ') + '" data-iso="' + cell.iso + '" aria-label="' + label + '">' + cell.day + '</button>';
     }).join('');
     $('#calendar-grid').innerHTML = html;
+    $('#calendar-legend').classList.toggle('hidden', !hasPlan);
+    $('#calendar-note').textContent = hasPlan
+      ? '深色格子表示那天花得多，红色那天超出了当日额度。'
+      : '选择日期后，日余会把账单记到这一天。';
   }
 
   function shiftMonth(delta) {
@@ -253,8 +295,9 @@
   function pickDate(iso) {
     if (!calendarTarget || !Budget.validDate(iso)) return;
     const target = calendarTarget;
-    setDateField(target, iso);
     closeCalendar();
+    if (target === 'filter-start' || target === 'filter-end') { setFilterDate(target, iso); return; }
+    setDateField(target, iso);
     if (target === 'expense-date') { updateSpreadLimit(); updateOverWarning(); }
   }
 
@@ -285,7 +328,7 @@
   }
 
   function updateSpreadHint() {
-    const amount = Budget.parseMoney($('#expense-amount').value);
+    const amount = amountValue($('#expense-amount').value);
     const days = Math.max(2, Math.min(366, parseInt($('#expense-spread').value, 10) || 7));
     $('#spread-hint').textContent = amount ? `每天约 ¥${money(Math.floor(amount / days))}` : '每天约 ¥0.00';
   }
@@ -387,6 +430,9 @@
     const subtitle = $('#hero-subtitle').textContent;
     if (snap && snap.todayMakeup > 0) $('#hero-subtitle').textContent = `${subtitle} · 今天补回 ¥${money(snap.todayMakeup)}`;
     if (window.WidgetBridge) window.WidgetBridge.publish(plan, snap, now);
+
+    // 日历若正开着，账目或“今天”变了也要跟着重画，避免看到陈旧的热力图。
+    if (!$('#calendar-modal').classList.contains('hidden')) renderCalendar();
   }
 
   /* ---------------- 弹层 ---------------- */
@@ -403,7 +449,10 @@
       setTimeout(() => $('#expense-amount').focus({ preventScroll: true }), 200);
     }
     if (id === 'plan-sheet') fillPlanForm();
-    if (id === 'expenses-sheet') renderAllExpenses();
+    if (id === 'expenses-sheet') {
+      expenseFilter = { keyword: '', category: 'all', start: '', end: '' };
+      renderAllExpenses();
+    }
   }
 
   function closeSheets() {
@@ -431,9 +480,67 @@
     }
   }
 
+  /* ---------------- 全部账单：搜索、分类与日期筛选 ---------------- */
+
+  const filterEmpty = () => !expenseFilter.keyword && expenseFilter.category === 'all' && !expenseFilter.start && !expenseFilter.end;
+
+  // 关键词同时匹配备注、分类和金额（「12」「12.5」都能搜到），忽略大小写与首尾空格。
+  function matchKeyword(entry, keyword) {
+    if (!keyword) return true;
+    const text = keyword.toLowerCase();
+    const amount = editableMoney(entry.amount);
+    return [entry.category, entry.note, amount, '¥' + amount].some((field) =>
+      String(field == null ? '' : field).toLowerCase().includes(text));
+  }
+
+  function filterEntries(entries) {
+    return entries.filter((entry) => {
+      if (expenseFilter.category !== 'all' && entry.category !== expenseFilter.category) return false;
+      if (expenseFilter.start && entry.date < expenseFilter.start) return false;
+      if (expenseFilter.end && entry.date > expenseFilter.end) return false;
+      return matchKeyword(entry, expenseFilter.keyword);
+    });
+  }
+
+  function syncFilterTools() {
+    // 只在内容不一致时回填，避免打字时把光标顶到末尾。
+    const search = $('#expense-search');
+    if (search.value !== expenseFilter.keyword) search.value = expenseFilter.keyword;
+    $('#expense-search-clear').classList.toggle('hidden', !expenseFilter.keyword);
+    $$('#filter-chips .filter-chip').forEach((chip) => chip.classList.toggle('on', chip.dataset.filter === expenseFilter.category));
+    $('#filter-start').value = expenseFilter.start;
+    $('#filter-end').value = expenseFilter.end;
+    $('#filter-start-text').textContent = expenseFilter.start ? cnShort(expenseFilter.start) : '不限日期';
+    $('#filter-end-text').textContent = expenseFilter.end ? cnShort(expenseFilter.end) : '不限日期';
+    $('#filter-clear').classList.toggle('hidden', filterEmpty());
+  }
+
   function renderAllExpenses() {
-    const entries = currentPlan() ? [...currentPlan().entries].sort(expenseCompare) : [];
-    $('#all-expenses-list').innerHTML = entries.length ? entries.map((entry) => renderExpense(entry, true)).join('') : '<div class="no-records">目前还没有账单</div>';
+    const all = currentPlan() ? [...currentPlan().entries].sort(expenseCompare) : [];
+    const entries = filterEntries(all);
+    syncFilterTools();
+    if (!entries.length) {
+      $('#all-expenses-list').innerHTML = all.length
+        ? '<div class="no-records">没有符合条件的账单</div>'
+        : '<div class="no-records">目前还没有账单</div>';
+    } else {
+      $('#all-expenses-list').innerHTML = entries.map((entry) => renderExpense(entry, true)).join('');
+    }
+    const sum = entries.reduce((total, entry) => total + entry.amount, 0);
+    $('#filter-summary').textContent = all.length
+      ? '筛出 ' + entries.length + ' / ' + all.length + ' 笔 · 合计 ¥' + money(sum)
+      : '暂无账单';
+  }
+
+  function setFilterDate(field, iso) {
+    if (field === 'filter-start') expenseFilter.start = iso;
+    else expenseFilter.end = iso;
+    if (expenseFilter.start && expenseFilter.end && expenseFilter.start > expenseFilter.end) {
+      if (field === 'filter-start') expenseFilter.end = expenseFilter.start;
+      else expenseFilter.start = expenseFilter.end;
+      toast('起止日期已自动对齐');
+    }
+    renderAllExpenses();
   }
 
   function renderAllSchedule() {
@@ -462,7 +569,7 @@
   /* ---------------- 记账 / 修改 ---------------- */
 
   function updateOverWarning() {
-    const amount = Budget.parseMoney($('#expense-amount').value);
+    const amount = amountValue($('#expense-amount').value);
     const date = $('#expense-date').value;
     const plan = currentPlan();
     const warning = $('#expense-warning');
@@ -576,7 +683,7 @@
 
   async function handleExpenseSubmit(event) {
     event.preventDefault();
-    const amount = Budget.parseMoney($('#expense-amount').value);
+    const amount = amountValue($('#expense-amount').value);
     const date = $('#expense-date').value;
     if (!amount) { toast('请输入有效金额，最多保留两位小数'); $('#expense-amount').focus(); return; }
     if (!Budget.validDate(date)) { toast('请选择有效日期'); return; }
@@ -663,13 +770,14 @@
   async function adjustBudget(sign) {
     const plan = currentPlan();
     if (!plan) return;
-    const amount = Budget.parseMoney($('#adjust-amount').value);
+    const amount = amountValue($('#adjust-amount').value);
     if (!amount) { toast('请输入有效金额'); $('#adjust-amount').focus(); return; }
     plan.adjustments = plan.adjustments || [];
     const record = { id: uid(), amount: sign * amount, createdAt: Date.now() };
     plan.adjustments.push(record);
     if (!await persist()) { plan.adjustments.pop(); return; }
     $('#adjust-amount').value = '';
+    updateAmountPreview('adjust-amount', 'adjust-preview');
     fillPlanForm();
     render();
     toast(sign > 0 ? '已加进预算，额度已重新分配' : '已从预算扣减');
@@ -704,6 +812,52 @@
     $('#makeup-row').classList.add('hidden');
   }
 
+  /* ---------------- 计算器式输入 ---------------- */
+
+  // 显示「= ¥45.00」：只有真的写了 + - 才提示，纯金额保持干净。
+  function updateAmountPreview(inputId, previewId) {
+    const field = $('#' + inputId);
+    const preview = $('#' + previewId);
+    if (!field || !preview) return;
+    const raw = field.value.trim();
+    // 与 budget.js 的归一化口径保持一致：全角/异体加减号同样算“写了算式”。
+    if (!raw || !/[+\-＋﹢－﹣−]/.test(raw)) {
+      preview.classList.add('hidden');
+      preview.classList.remove('bad');
+      return;
+    }
+    const cents = Budget.parseExpression(raw);
+    preview.classList.remove('hidden');
+    preview.classList.toggle('bad', !cents);
+    preview.textContent = cents ? '= ¥' + money(cents) : '这个算式算不出正数金额';
+  }
+
+  const PREVIEWS = { 'expense-amount': 'amount-preview', 'plan-total': 'plan-preview', 'adjust-amount': 'adjust-preview' };
+
+  function pressCalcKey(button) {
+    const wrap = button.closest('.calc-keys');
+    if (!wrap) return;
+    const inputId = wrap.dataset.calcTarget;
+    const field = $('#' + inputId);
+    if (!field) return;
+    const action = button.dataset.calc;
+    if (action === 'clear') field.value = '';
+    else if (action === 'back') field.value = field.value.slice(0, -1);
+    else if (action === '+' || action === '-') field.value = Budget.appendOperator(field.value, action);
+    else field.value = field.value + action;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.focus({ preventScroll: true });
+    if (PREVIEWS[inputId]) updateAmountPreview(inputId, PREVIEWS[inputId]);
+  }
+
+  /* ---------------- 主题色跟随系统 ---------------- */
+
+  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
+  function syncThemeColor() {
+    const meta = $('#theme-color');
+    if (meta) meta.setAttribute('content', prefersDark.matches ? '#121814' : '#f5f6f1');
+  }
+
   /* ---------------- 事件绑定 ---------------- */
 
   $('#expense-open').addEventListener('click', () => openSheet('expense-sheet'));
@@ -712,6 +866,43 @@
   $('#plan-open-secondary').addEventListener('click', () => openSheet('plan-sheet'));
   $('#show-schedule').addEventListener('click', () => { if (!currentPlan()) { openSheet('plan-sheet'); return; } openSheet('schedule-sheet'); renderAllSchedule(); });
   $('#show-all-expenses').addEventListener('click', () => openSheet('expenses-sheet'));
+  $$('.calc-keys').forEach((wrap) => wrap.addEventListener('click', (event) => {
+    const key = event.target.closest('.calc-key');
+    if (key) pressCalcKey(key);
+  }));
+
+  ['expense-amount', 'plan-total', 'adjust-amount'].forEach((id) => {
+    const field = $('#' + id);
+    if (!field) return;
+    field.addEventListener('input', () => updateAmountPreview(id, PREVIEWS[id]));
+  });
+
+  $('#expense-search').addEventListener('input', (event) => {
+    expenseFilter.keyword = event.target.value.trim();
+    renderAllExpenses();
+  });
+
+  $('#expense-search-clear').addEventListener('click', () => {
+    expenseFilter.keyword = '';
+    renderAllExpenses();
+    $('#expense-search').focus({ preventScroll: true });
+  });
+
+  $('#filter-chips').addEventListener('click', (event) => {
+    const chip = event.target.closest('.filter-chip');
+    if (!chip) return;
+    expenseFilter.category = chip.dataset.filter;
+    renderAllExpenses();
+  });
+
+  $('#filter-clear').addEventListener('click', () => {
+    expenseFilter = { keyword: '', category: 'all', start: '', end: '' };
+    renderAllExpenses();
+  });
+
+  if (prefersDark.addEventListener) prefersDark.addEventListener('change', syncThemeColor);
+  else if (prefersDark.addListener) prefersDark.addListener(syncThemeColor);
+
   $('#scrim').addEventListener('click', closeSheets);
   $$('[data-close]').forEach((button) => button.addEventListener('click', closeSheets));
 
@@ -834,7 +1025,7 @@
 
   $('#plan-form').addEventListener('submit', async (event) => {
     event.preventDefault();
-    const total = Budget.parseMoney($('#plan-total').value);
+    const total = amountValue($('#plan-total').value);
     const start = $('#plan-start').value;
     const end = $('#plan-end').value;
     const err = $('#plan-error');
@@ -921,6 +1112,7 @@
       pruneOrphanMakeups(book.plan);
     } catch (_) { toast('无法读取本机账本，请稍后重试'); }
     render();
+    syncThemeColor();
     if (!currentPlan()) setTimeout(() => openSheet('plan-sheet'), 230);
   }
   boot();

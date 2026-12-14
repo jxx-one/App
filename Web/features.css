@@ -1,0 +1,286 @@
+/* ============================================================
+   日余 · DailyPocket — 新组件浅色基础样式
+   加载顺序：style.css → features.css → theme-dark.css
+   只写新组件：账单筛选 / 金额计算器 / 日历热力图
+   深色覆盖一律写在 theme-dark.css，本文件不写 prefers-color-scheme
+   ============================================================ */
+
+/* ---------- 1. 账单筛选：弹层变成「工具栏固定 + 列表自己滚」 ---------- */
+#expenses-sheet {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden}
+
+#expenses-sheet .sheet-handle,
+#expenses-sheet .sheet-header {
+  flex: none}
+
+.expenses-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  height: 100%;
+  min-height: 0}
+
+.expenses-tools {
+  flex: none;
+  padding-bottom: 2px}
+
+/* 搜索框：沿用 .date-field 的白底细边语言 */
+.search-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid #e7eae3;
+  border-radius: 13px;
+  background: #fff;
+  color: #343d34}
+
+.search-field svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  stroke: #9aa398;
+  stroke-width: 1.6;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round}
+
+.search-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: none;
+  color: #343d34;
+  font-size: 11px}
+
+.search-field input::placeholder {
+  color: #7d8a78}
+
+/* 系统自带的叉清掉，用我们自己的圆点按钮 */
+.search-field input::-webkit-search-cancel-button {
+  appearance: none;
+  display: none}
+
+.search-clear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #eef1ea;
+  color: #5f6b5e;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer}
+
+.search-clear:active {
+  background: #e3ebdd}
+
+/* 分类 chip：延续 .day-shortcuts 的胶囊手感 */
+.filter-chips {
+  display: flex;
+  gap: 6px;
+  margin-top: 9px;
+  padding: 1px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch}
+
+.filter-chips::-webkit-scrollbar {
+  display: none}
+
+.filter-chip {
+  flex: none;
+  min-height: 28px;
+  padding: 0 11px;
+  border: 1px solid #e7eae4;
+  border-radius: 999px;
+  background: #fff;
+  color: #5d695d;
+  font-size: 10px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .14s ease, border-color .14s ease, color .14s ease}
+
+.filter-chip.on {
+  border-color: #a6b99d;
+  background: #f0f4eb;
+  color: #496448;
+  font-weight: 600}
+
+.filter-chip:active {
+  background: #eef2e8}
+
+.filter-chip.on:active {
+  background: #eaf0e6}
+
+/* 日期区间：两个日期字段各占一半，中间一个「至」 */
+.filter-range {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 9px}
+
+.filter-range .filter-date {
+  flex: 1;
+  min-width: 0}
+
+.filter-dash {
+  flex: none;
+  color: #959d92;
+  font-size: 10px}
+
+.filter-range input[type="hidden"] {
+  display: none}
+
+/* 结果统计行 */
+.filter-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 6px;
+  color: #6b756a;
+  font-size: 10px}
+
+.filter-summary strong {
+  color: #4c584c;
+  font-weight: 600}
+
+.filter-summary .text-button {
+  margin-left: auto;
+  padding: 2px 0}
+
+/* 只有列表区滚，工具栏留在上面 */
+.list-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 8px}
+
+.list-scroll .all-expenses-list {
+  height: auto;
+  overflow: visible;
+  padding-bottom: 0}
+
+/* ---------- 2. 金额计算器小键盘 ---------- */
+.calc-keys {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-top: 8px}
+
+.calc-key {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 2px;
+  border: 1px solid #e7eae3;
+  border-radius: 10px;
+  background: #f4f7ef;
+  color: #4c584c;
+  font-size: 10px;
+  cursor: pointer;
+  transition: background .14s ease, transform .12s ease}
+
+.calc-key:active {
+  background: #e9f0e3;
+  transform: scale(.97)}
+
+/* 算式预览：等宽字体，跟金额数字对齐 */
+.amount-preview {
+  margin: 6px 0 0;
+  color: #4c584c;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: -.01em}
+
+.amount-preview.bad {
+  color: #b45e4c}
+
+/* ---------- 3. 日历热力图 ---------- */
+/* 普通日子：热度直接染底色 */
+.calendar-day.heat-1:not(.today):not(.selected) {
+  background: #eef3e8;
+  color: #52704f}
+
+.calendar-day.heat-2:not(.today):not(.selected) {
+  background: #dbe7d3;
+  color: #41603f}
+
+.calendar-day.heat-3:not(.today):not(.selected) {
+  background: #c3d8b8;
+  color: #33512f;
+  font-weight: 600}
+
+.calendar-day.heat-over:not(.today):not(.selected) {
+  background: #f3d9cd;
+  color: #8f4830;
+  font-weight: 600}
+
+/* 今天和选中：底色留给 .today / .selected，用内描边表示热度，
+   这样“今天到底花超了没有”任何时候都看得见。 */
+.calendar-day.today.heat-1,
+.calendar-day.selected.heat-1 {
+  box-shadow: inset 0 0 0 1.5px #97b48c}
+
+.calendar-day.today.heat-2,
+.calendar-day.selected.heat-2 {
+  box-shadow: inset 0 0 0 1.5px #6f9864}
+
+.calendar-day.today.heat-3,
+.calendar-day.selected.heat-3 {
+  box-shadow: inset 0 0 0 2px #4b7a45}
+
+.calendar-day.today.heat-over,
+.calendar-day.selected.heat-over {
+  box-shadow: inset 0 0 0 2px #d1785a}
+
+/* 按下反馈：热度格同样要有，沿用浅灰绿 */
+.calendar-day.heat-1:active:not(.today):not(.selected),
+.calendar-day.heat-2:active:not(.today):not(.selected),
+.calendar-day.heat-3:active:not(.today):not(.selected),
+.calendar-day.heat-over:active:not(.today):not(.selected) {
+  background: #e3ebdd}
+
+/* 热力图图例：花得少 → 花得多 → 超额度 */
+.calendar-legend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin: 8px 0 0;
+  color: #959d92;
+  font-size: 9px}
+
+.calendar-legend i {
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background: #eef3e8}
+
+.calendar-legend .legend-l2 {
+  background: #dbe7d3}
+
+.calendar-legend .legend-l3 {
+  background: #c3d8b8}
+
+.calendar-legend .legend-over {
+  margin-left: 3px;
+  background: #f3d9cd}
+
+/* 日历底部说明 */
+.calendar-note {
+  margin: 2px 0 10px;
+  color: #9aa398;
+  font-size: 9px;
+  text-align: center}

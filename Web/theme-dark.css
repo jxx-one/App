@@ -1,0 +1,250 @@
+/* ============================================================
+   日余 · DailyPocket — 深色模式覆盖
+   加载顺序：style.css → features.css → theme-dark.css
+   只覆盖颜色 / 边框 / 阴影，不改布局；不使用 !important。
+   ============================================================ */
+
+@media (prefers-color-scheme: dark) {
+  /* ---------- 0. 变量：整体翻到深色纸 ---------- */
+  :root {
+    color-scheme: dark;
+    --paper: #121814;
+    --ink: #e7ece2;
+    --muted: #93a091;
+    --green: #3f6b4d;
+    --green-dark: #4a7a58;
+    --pale: #2a3a2f;
+    --coral: #e08a74;
+    --line: #2a352e;
+    --white: #1b221d;
+    /* 层级与文字梯度，下面各段复用 */
+    --surface: #1b221d;    /* 卡片 / 弹层 */
+    --surface-2: #222b24;  /* 再高一层的块 */
+    --surface-3: #2a352e;  /* 描边 / 分隔 */
+    --text-soft: #93a091;
+    /* 调色板里的「更淡 #78857a」在 #1b221d 上只有 4.2:1，提亮一档保证可读 */
+    --text-faint: #8b9789;
+    --accent-text: #9dc4a3;
+    --coral-bg: #3a2620;
+    --coral-text: #e8a58f;
+  }
+
+  /* ---------- 1. 页面与顶栏 ---------- */
+  html, body { background: var(--paper); color: var(--ink); }
+  button:focus-visible, input:focus-visible, .date-field:focus-visible { outline-color: #6f9c7a; }
+  .app-shell { background: transparent; }
+  .eyebrow, .section-kicker { color: #8f9c90; }
+  .topbar h1 { color: #eef3e8; }
+  .logo-dot { color: #8fae87; }
+  .icon-button { background: var(--surface-2); border-color: #2f3b34; color: #c3cec0; }
+
+  /* ---------- 2. 首屏深绿卡（landscape.svg 叠加仍来自 style.css 的 ::after） ---------- */
+  .hero-card { background: #2c4a37; color: #eef3e8; box-shadow: 0 14px 32px rgba(0, 0, 0, .42); }
+  /* 装饰层用的是 screen 混合，深色下压暗一档，免得整块泛白 */
+  .hero-card::after { opacity: .1; }
+  .hero-orbit { border-color: rgba(233, 242, 226, .16); }
+  .orbit-two { border-color: rgba(233, 242, 226, .1); }
+  .hero-kicker { color: #c9d6c6; }
+  .hero-title { color: #c6d3c2; }
+  .hero-subtitle { color: #c2cfbe; }
+  .hero-progress { background: rgba(255, 255, 255, .15); }
+  .hero-progress > div, #progress-fill { background: #a8c98a; }
+  .hero-progress-copy { color: #c9d6c6; }
+  .live-dot { background: #b9d98f; box-shadow: 0 0 0 4px rgba(185, 217, 143, .14); }
+
+  /* ---------- 3. 按钮 ---------- */
+  .primary-button { background: var(--green); color: #eef3e8; box-shadow: 0 6px 16px rgba(0, 0, 0, .3); }
+  .primary-button:hover { background: var(--green-dark); }
+  .ghost-button { background: var(--surface-2); border-color: #35423a; color: #c8d3c5; }
+  .outline-button { background: var(--surface-2); border-color: #35423a; color: var(--accent-text); }
+  .text-button { color: var(--text-soft); }
+  .text-button span { color: var(--accent-text); }
+  .danger-text-button { color: var(--coral); }
+  .close-button { background: #262f28; color: #a9b5a6; }
+
+  /* ---------- 4. 统计卡 ---------- */
+  .stat-card { background: var(--surface); border-color: var(--surface-3); }
+  .stat-card p { color: var(--text-soft); }
+  .stat-card strong { color: #eef3e8; }
+  .stat-note { color: var(--text-faint); }
+  .stat-icon.coral { color: #e8a58f; background: var(--coral-bg); }
+  .stat-icon.mint { color: var(--accent-text); background: #22302a; }
+  .stat-card .accent-coral, .accent-coral { color: var(--coral); }
+  .section-heading h2, .sheet-header h2 { color: #eef3e8; }
+
+  /* ---------- 5. 额度走向 ---------- */
+  .forecast-row { background: var(--surface); border-bottom-color: var(--surface-3); }
+  .forecast-day { background: var(--pale); color: #a9c7a8; }
+  .forecast-date { color: #e7ece2; }
+  .forecast-weekday { color: var(--text-soft); }
+  .forecast-track { background: #2f3d33; }
+  .forecast-track span { background: #7fa87d; }
+  .forecast-limit { color: #e7ece2; }
+  .forecast-label { color: #8d9a8e; }
+
+  /* ---------- 6. 消费记录 ---------- */
+  .expense-row { background: var(--surface); border-bottom-color: var(--surface-3); }
+  .expense-row.editable:active { background: var(--surface-2); }
+  .expense-symbol { background: var(--surface-2); }
+  .expense-title, .expense-value { color: #e7ece2; }
+  .expense-meta { color: var(--text-soft); }
+  .delete-expense { color: var(--text-faint); }
+  .expense-spread-tag { background: var(--pale); color: #a4c49f; }
+  .empty-state { background: rgba(34, 43, 36, .55); border-color: #35423a; }
+  .empty-state h3 { color: #eef3e8; }
+  .empty-state p { color: var(--text-soft); }
+  .empty-icon { background: #26332a; color: #a4c49f; }
+  .no-records, .recent-empty { color: var(--text-soft); }
+
+  /* ---------- 7. 快捷记账 ---------- */
+  .quick-chip { background: var(--surface); border-color: #2f3b34; }
+  .quick-chip:active { background: var(--surface-2); }
+  .quick-chip span { color: var(--text-soft); }
+  .quick-chip strong, .quick-chip b { color: #e7ece2; }
+  .quick-chip.add, .quick-chip-add { background: transparent; border-color: #35423a; color: #8d9a8e; }
+  .quick-chip.add { border-style: dashed; }
+  .day-shortcuts button { background: var(--surface-2); border-color: #2f3b34; color: #a8b4a5; }
+  .day-shortcuts button.on { background: var(--pale); border-color: #5d8a63; color: #dcead8; }
+  .day-shortcuts button:active { background: #2c382f; }
+  .quick-edit-row { background: var(--surface); border-color: var(--surface-3); }
+  .quick-edit-row input, .quick-edit-row select { background: var(--surface-2); border-color: #35423a; color: #e7ece2; }
+  .quick-edit-row input::placeholder { color: var(--text-faint); }
+  .quick-edit-row .row-remove, .mini-remove { color: var(--text-faint); }
+  .quick-edit-row .row-remove:active, .mini-remove:active { color: var(--coral); }
+  .quick-empty { color: var(--text-soft); border-color: #35423a; }
+
+  /* ---------- 8. 底部导航 ---------- */
+  .bottom-nav {
+    background: rgba(24, 31, 26, .94);
+    border-color: var(--surface-3);
+    border-top-color: var(--surface-3);
+    box-shadow: 0 7px 25px rgba(0, 0, 0, .4);
+  }
+  .nav-item { color: var(--text-faint); }
+  .nav-item .nav-icon { color: inherit; }
+  .nav-item.active { color: var(--accent-text); }
+  .nav-item.active .nav-icon { background: var(--pale); }
+
+  /* ---------- 9. 弹层与遮罩 ---------- */
+  .scrim { background: rgba(6, 10, 8, .55); }
+  .sheet, .tall-sheet { background: var(--surface); box-shadow: 0 -15px 45px rgba(0, 0, 0, .5); }
+  .sheet-handle { background: #39463d; }
+
+  /* ---------- 10. 表单 ---------- */
+  .field-label { color: #c6d0c3; }
+  .field-label > span { color: var(--text-faint); }
+  .text-input { background: var(--surface-2); border-color: #35423a; color: #e7ece2; }
+  .text-input::placeholder { color: var(--text-faint); }
+  .amount-input-wrap { background: var(--surface-2); border-color: #35423a; }
+  .amount-input-wrap > span, .plan-total-input > span { color: var(--text-soft); }
+  .amount-input-wrap input, .plan-total-input input { background: none; color: #eef3e8; }
+  .amount-input-wrap input::placeholder, .plan-total-input input::placeholder { color: var(--text-faint); }
+  .plan-total-card { background: var(--surface-2); }
+  .plan-total-card > span { color: #a7b3a4; }
+  .plan-total-card small { color: var(--text-soft); }
+  .category-chip { background: var(--surface-2); border-color: #35423a; color: #a8b4a5; }
+  .category-chip.selected { background: #35543f; border-color: #5d8a63; color: #dcead8; }
+  .spread-block { background: #1e2620; border-color: var(--surface-3); }
+  .spread-toggle { color: #c6d0c3; }
+  .spread-icon { background: var(--pale); color: #a4c49f; }
+  .spread-switch { background: #3a463d; }
+  .spread-switch:after { background: #e7ece2; box-shadow: 0 1px 3px rgba(0, 0, 0, .45); }
+  .spread-toggle[aria-expanded="true"] .spread-switch { background: #5a8a63; }
+  .spread-hint { color: var(--text-soft); }
+  .spread-note { color: #8d9a8e; }
+  .form-error { color: var(--coral); }
+  .expense-warning { background: #33241e; border-color: #5a3a2c; color: #e6b9a3; }
+  .warning-mark { background: #4a2e24; color: var(--coral-text); }
+  .expense-warning strong { color: #f0cbb8; }
+  .expense-warning p { color: #cfa189; }
+
+  /* ---------- 11. 日期与日历 ---------- */
+  .date-field { background: var(--surface-2); border-color: #35423a; color: #e7ece2; }
+  .date-field svg { stroke: var(--text-soft); }
+  .date-field:active { background: var(--surface-3); }
+  .calendar-modal { background: rgba(6, 10, 8, .6); }
+  .calendar-card { background: var(--surface); box-shadow: 0 20px 60px rgba(0, 0, 0, .55); }
+  .calendar-heading strong { color: #eef3e8; }
+  .calendar-heading span { color: var(--text-soft); }
+  .calendar-nav { background: var(--surface-2); border-color: var(--surface-3); color: #c6d0c3; }
+  .calendar-nav:active { background: var(--pale); }
+  .calendar-week span { color: #8d9a8e; }
+  .calendar-day { background: none; color: #dbe3d8; }
+  .calendar-day.out { color: #7c8a80; }
+  /* 热力色低于「今天 / 选中」：用 :not 排除，选中与今天永远压过热度 */
+  .calendar-day.heat-1:not(.selected):not(.today) { background: #1f2b21; color: #c2d3be; }
+  .calendar-day.heat-2:not(.selected):not(.today) { background: #2a3f2d; color: #d3e3cd; }
+  .calendar-day.heat-3:not(.selected):not(.today) { background: #365339; color: #e4efdd; }
+  .calendar-day.heat-over:not(.selected):not(.today) { background: var(--coral-bg); color: var(--coral-text); }
+  .calendar-day.heat-1:active:not(.today):not(.selected),
+  .calendar-day.heat-2:active:not(.today):not(.selected),
+  .calendar-day.heat-3:active:not(.today):not(.selected),
+  .calendar-day.heat-over:active:not(.today):not(.selected) { background: #33413a; }
+  .calendar-day.today { background: var(--pale); color: #cfe3c9; }
+  .calendar-day.selected { background: #3f6b4d; color: #f2f7ea; }
+  /* 今天和选中：底色留给 today/selected，用内描边表示热度 */
+  .calendar-day.today.heat-1, .calendar-day.selected.heat-1 { box-shadow: inset 0 0 0 1.5px #4a6b4a; }
+  .calendar-day.today.heat-2, .calendar-day.selected.heat-2 { box-shadow: inset 0 0 0 1.5px #6e9a6e; }
+  .calendar-day.today.heat-3, .calendar-day.selected.heat-3 { box-shadow: inset 0 0 0 2px #8fbf88; }
+  .calendar-day.today.heat-over, .calendar-day.selected.heat-over { box-shadow: inset 0 0 0 2px var(--coral); }
+  .calendar-day:active { background: #33413a; }
+  .calendar-legend, .calendar-legend span, .calendar-note { color: var(--text-soft); }
+  .calendar-note { color: #8d9a8e; }
+  .calendar-legend i { background: #1f2b21; border: 1px solid var(--surface-3); }
+  .calendar-legend i.legend-l2, .calendar-legend i.heat-2 { background: #2a3f2d; }
+  .calendar-legend i.legend-l3, .calendar-legend i.heat-3 { background: #365339; }
+  .calendar-legend i.legend-over, .calendar-legend i.heat-over { background: var(--coral-bg); }
+
+  /* ---------- 12. 补回与确认 ---------- */
+  .makeup-row { background: #242e26; color: #b8c4b6; }
+  .makeup-row input { background: var(--surface); border-color: #35423a; color: #e7ece2; }
+  .makeup-hint { color: #8d9a8e; }
+  .confirm-modal { background: rgba(6, 10, 8, .6); }
+  .confirm-card { background: var(--surface); box-shadow: 0 18px 60px rgba(0, 0, 0, .6); }
+  .confirm-icon { background: var(--coral-bg); color: var(--coral-text); }
+  .confirm-card > p:not(.section-kicker) { color: #a7b3a4; }
+  .confirm-impact > div { background: var(--surface-2); }
+  .confirm-impact span { color: var(--text-soft); }
+  .confirm-impact strong { color: #eef3e8; }
+
+  /* ---------- 13. 计划与完整额度 ---------- */
+  .adjust-block { background: #1e2620; border-color: var(--surface-3); }
+  .adjust-head strong, .adjust-total { color: #eef3e8; }
+  .adjust-delta { color: var(--text-soft); }
+  .adjust-delta strong { color: #a4c49f; }
+  .schedule-caption { color: #8f9c90; }
+  .all-schedule-list, .all-expenses-list { background: transparent; }
+  .schedule-table-row { background: var(--surface); border-bottom-color: var(--surface-3); }
+  .schedule-table-row.today-row { background: #22322a; }
+  .schedule-table-date, .schedule-table-value { color: #e7ece2; }
+  .schedule-table-week { color: var(--text-soft); }
+
+  /* ---------- 14. 账单搜索筛选 ---------- */
+  .expenses-body { color: var(--ink); }
+  .expenses-tools { background: transparent; }
+  .search-field { background: var(--surface-2); border-color: #35423a; color: var(--text-soft); }
+  .search-field svg { stroke: var(--text-faint); }
+  .search-field input { background: none; color: #e7ece2; }
+  .search-field input::placeholder { color: var(--text-faint); }
+  .search-clear { background: #2a352e; color: var(--text-soft); }
+  .search-clear:active { background: #33413a; }
+  .filter-chip { background: var(--surface-2); border-color: #2f3b34; color: #a8b4a5; }
+  .filter-chip.on { background: #35543f; border-color: #5d8a63; color: #dcead8; }
+  .filter-chip:active { background: #2c382f; }
+  .filter-chip.on:active { background: #3e6449; }
+  .filter-dash { color: var(--text-soft); }
+  .filter-range .filter-date { background: var(--surface-2); border-color: #35423a; color: #e7ece2; }
+  .filter-summary { color: var(--text-soft); }
+  .filter-summary strong { color: #eef3e8; }
+  #filter-clear { background: none; color: var(--accent-text); }
+  .list-scroll, .list-scroll .all-expenses-list { color: var(--ink); background: transparent; }
+
+  /* ---------- 15. 计算器输入 ---------- */
+  .calc-key { background: var(--surface-2); border-color: #35423a; color: #c6d0c3; }
+  .calc-key:active { background: var(--pale); }
+  .amount-preview { color: var(--text-soft); }
+  .amount-preview.bad { color: var(--coral); }
+
+  /* ---------- 16. 提示 ---------- */
+  .toast { background: #2f4a38; color: #eef3e8; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
+}
