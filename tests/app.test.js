@@ -46,7 +46,7 @@ test('页面中的 id 唯一，脚本选择到的每个 id 都真实存在', () 
 
 test('弹层开关目标与关闭按钮一一对应', () => {
   const sheetIds = [...html.matchAll(/<section class="sheet[^"]*" id="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(sheetIds.sort(), ['expense-sheet', 'expenses-sheet', 'plan-sheet', 'schedule-sheet']);
+  assert.deepEqual(sheetIds.sort(), ['expense-sheet', 'expenses-sheet', 'plan-sheet', 'quick-sheet', 'schedule-sheet']);
   for (const id of [...app.matchAll(/openSheet\('([^']+)'\)/g)].map((m) => m[1])) {
     assert.ok(sheetIds.includes(id), `openSheet 目标不存在：${id}`);
   }

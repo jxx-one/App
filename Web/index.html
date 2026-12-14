@@ -134,6 +134,16 @@
     <div class="all-expenses-list" id="all-expenses-list"></div>
   </section>
 
+  <section class="sheet tall-sheet hidden" id="quick-sheet" role="dialog" aria-modal="true" aria-labelledby="quick-title">
+    <div class="sheet-handle"></div>
+    <div class="sheet-header"><div><p class="section-kicker">快捷记账</p><h2 id="quick-title">一键记账按钮</h2></div><button class="close-button" data-close="quick-sheet" aria-label="关闭">×</button></div>
+    <p class="schedule-caption">改成你每天真实的开支，点一下就能记账，最多 8 个。</p>
+    <div class="quick-edit-list" id="quick-edit-list"></div>
+    <button class="ghost-button full-width" type="button" id="quick-add-item">＋ 再加一项</button>
+    <p class="form-error hidden" id="quick-error"></p>
+    <button class="primary-button full" type="button" id="quick-save">保存快捷按钮 <span>→</span></button>
+  </section>
+
   <section class="confirm-modal hidden" id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><div class="confirm-card"><div class="confirm-icon">↗</div><p class="section-kicker">额度提醒</p><h2 id="confirm-title">这笔会超出今天的额度</h2><p id="confirm-copy">记下后，日余会自动重算之后的每天额度。</p><div class="confirm-impact"><div><span>今天还剩</span><strong id="confirm-left">¥0.00</strong></div><div><span>明天起建议</span><strong id="confirm-tomorrow">¥0.00 / 天</strong></div></div><div class="makeup-row hidden" id="makeup-row"><label for="makeup-days">用</label><input type="number" id="makeup-days" min="2" max="366" step="1" inputmode="numeric" value="3"><label for="makeup-days">天补回来</label><span class="makeup-hint" id="makeup-hint">这 3 天每天少分 ¥0.00</span></div><div class="confirm-actions"><button class="ghost-button" id="confirm-cancel">先不记</button><button class="primary-button" id="confirm-continue">仍要记账</button></div></div></section>
 
   <section class="calendar-modal hidden" id="calendar-modal" role="dialog" aria-modal="true" aria-labelledby="calendar-month">

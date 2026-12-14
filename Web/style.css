@@ -54,8 +54,8 @@
 .expense-spread-tag{display:inline-block;margin-left:4px;padding:1px 5px;border-radius:5px;background:#eef2e8;color:#5f7a5c;font-size:8px;font-weight:600;vertical-align:middle}
 .expense-main{min-width:0}
 /* ---------- 快速记账 ---------- */
-.quick-expenses{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:-6px 0 20px}
-.quick-chip{border:1px solid #e7eae3;background:#fff;border-radius:13px;padding:9px 4px;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;transition:transform .14s ease,background .14s ease}
+.quick-expenses{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin:-6px 0 20px}
+.quick-chip{border:1px solid #e7eae3;background:#fff;border-radius:13px;padding:9px 2px;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;transition:transform .14s ease,background .14s ease}
 .quick-chip:active{transform:scale(.96);background:#f2f6ee}
 .quick-chip span{font-size:10px;color:#7c877a}
 .quick-chip strong{font-family:var(--mono);font-size:12px;font-weight:500;color:#33402f}
@@ -72,3 +72,13 @@
 .makeup-row input{width:52px;height:32px;border:1px solid #dfe4d8;border-radius:9px;background:#fff;text-align:center;font-family:var(--mono);font-size:13px;color:#33402f}
 .makeup-hint{width:100%;font-size:9px;color:#8b958a}
 .toast.clickable{pointer-events:auto;cursor:pointer}
+/* ---------- 快捷记账编辑 ---------- */
+.quick-edit-list{display:flex;flex-direction:column;gap:9px;max-height:52dvh;overflow:auto;padding-bottom:4px}
+.quick-edit-row{display:grid;grid-template-columns:1fr 84px 88px 26px;gap:7px;align-items:center;background:#fbfcf8;border:1px solid #e7eae3;border-radius:13px;padding:8px}
+.quick-edit-row input{height:36px;border:1px solid #e4e8df;border-radius:9px;background:#fff;padding:0 9px;font-size:12px;color:#2f3b2f;min-width:0}
+.quick-edit-row input.money{font-family:var(--mono);text-align:right}
+.quick-edit-row select{height:36px;border:1px solid #e4e8df;border-radius:9px;background:#fff;padding:0 6px;font-size:12px;color:#2f3b2f}
+.quick-edit-row .row-remove{width:26px;height:30px;border:0;background:none;color:#b8bdb4;font-size:17px;cursor:pointer}
+.quick-edit-row .row-remove:active{color:#c07a63}
+.full-width{width:100%;margin-top:12px}
+.quick-empty{padding:22px 12px;text-align:center;color:#959d92;font-size:11px;border:1px dashed #dfe4da;border-radius:13px}

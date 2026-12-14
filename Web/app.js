@@ -5,12 +5,14 @@
   const money = Budget.format;
   const editableMoney = (cents) => `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
   const icons = { 餐饮: '🍜', 交通: '🚇', 购物: '🛍️', 娱乐: '🎧', 居住: '⌂', 其他: '✦' };
-  const QUICK_ITEMS = [
-    { name: '早餐', amount: 800, category: '餐饮' },
-    { name: '午餐', amount: 2500, category: '餐饮' },
-    { name: '地铁', amount: 500, category: '交通' },
-    { name: '咖啡', amount: 1500, category: '餐饮' }
+  const CATEGORIES = ['餐饮', '交通', '购物', '娱乐', '居住', '其他'];
+  const DEFAULT_QUICKS = [
+    { id: 'q-breakfast', name: '早餐', amount: 800, category: '餐饮' },
+    { id: 'q-lunch', name: '午餐', amount: 2500, category: '餐饮' },
+    { id: 'q-metro', name: '地铁', amount: 500, category: '交通' },
+    { id: 'q-coffee', name: '咖啡', amount: 1500, category: '餐饮' }
   ];
+  const MAX_QUICKS = 8;
   const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
   const safeText = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
@@ -83,21 +85,28 @@
 
   /* ---------------- 快速记账 ---------------- */
 
+  function quicks() {
+    if (!Array.isArray(book.quicks)) book.quicks = DEFAULT_QUICKS.map((item) => ({ ...item }));
+    return book.quicks;
+  }
+
   const shortMoney = (cents) => {
     const text = editableMoney(cents);
     return text.endsWith('.00') ? text.slice(0, -3) : text;
   };
 
   function renderQuick() {
-    $('#quick-expenses').innerHTML = QUICK_ITEMS.map((item, index) => (
-      `<button type="button" class="quick-chip" data-quick="${index}"><span>${item.name}</span><strong>¥${shortMoney(item.amount)}</strong></button>`
-    )).join('') + '<button type="button" class="quick-chip add" data-quick="open"><span>＋</span><span>自定义</span></button>';
+    const items = quicks();
+    $('#quick-expenses').innerHTML = items.map((item, index) => (
+      `<button type="button" class="quick-chip" data-quick="${index}"><span>${safeText(item.name)}</span><strong>¥${shortMoney(item.amount)}</strong></button>`
+    )).join('') + '<button type="button" class="quick-chip add" data-quick="edit"><span>✎</span><span>编辑</span></button>';
   }
 
   async function quickAdd(index) {
+    const item = quicks()[index];
+    if (!item || !Number.isFinite(item.amount) || item.amount <= 0) { openQuickEditor(); return; }
     const plan = currentPlan();
     if (!plan) { openSheet('plan-sheet'); toast('请先设定一个预算计划'); return; }
-    const item = QUICK_ITEMS[index];
     const date = today();
     if (date < plan.start || date > plan.end) { toast('今天不在计划期内，请手动选择日期'); openSheet('expense-sheet'); return; }
     const snap = Budget.snapshot(plan, date);
@@ -127,6 +136,65 @@
       if (!await persist()) plan.entries.splice(at, 0, removed);
       else { render(); toast('已撤销'); }
     });
+  }
+
+  /* ---------------- 快捷按钮编辑 ---------------- */
+
+  function quickRow(item) {
+    const categories = CATEGORIES.map((name) => (
+      `<option value="${name}"${name === item.category ? ' selected' : ''}>${name}</option>`
+    )).join('');
+    return `<div class="quick-edit-row" data-row="${safeText(item.id)}">
+      <input type="text" data-field="name" maxlength="8" value="${safeText(item.name)}" placeholder="名称">
+      <input type="text" data-field="amount" class="money" inputmode="decimal" value="${editableMoney(item.amount)}" placeholder="0.00">
+      <select data-field="category">${categories}</select>
+      <button type="button" class="row-remove" data-remove="${safeText(item.id)}" aria-label="删除这项">×</button>
+    </div>`;
+  }
+
+  function renderQuickEditor() {
+    const items = quicks();
+    $('#quick-edit-list').innerHTML = items.length
+      ? items.map(quickRow).join('')
+      : '<div class="quick-empty">还没有快捷按钮，点下面加一项</div>';
+    $('#quick-error').classList.add('hidden');
+    $('#quick-add-item').disabled = items.length >= MAX_QUICKS;
+  }
+
+  function openQuickEditor() {
+    renderQuickEditor();
+    openSheet('quick-sheet');
+    $('#quick-add-item').disabled = quicks().length >= MAX_QUICKS;
+  }
+
+  function collectQuickRows() {
+    const rows = $$('#quick-edit-list .quick-edit-row');
+    const result = [];
+    for (const row of rows) {
+      const name = row.querySelector('[data-field="name"]').value.trim();
+      const amount = Budget.parseMoney(row.querySelector('[data-field="amount"]').value);
+      const category = row.querySelector('[data-field="category"]').value;
+      if (!name && !amount) continue;
+      if (!name) return { error: '有一项没写名称' };
+      if (!amount) return { error: `「${name}」的金额不对` };
+      result.push({ id: row.dataset.row, name, amount, category });
+    }
+    return { items: result };
+  }
+
+  async function saveQuickItems() {
+    const { items, error } = collectQuickRows();
+    if (error) {
+      $('#quick-error').textContent = error;
+      $('#quick-error').classList.remove('hidden');
+      return;
+    }
+    const previous = book.quicks;
+    book.quicks = items;
+    if (!await persist()) { book.quicks = previous; return; }
+    closeSheets();
+    render();
+    toast('快捷按钮已更新');
   }
 
   function openCalendar(targetId) {
@@ -308,6 +376,7 @@
     $('#over-note').textContent = snap && snap.over > 0 ? '已重新安排后续额度' : '没有超额';
 
     renderForecast(plan, snap);
+    renderQuick();
 
     const entries = plan ? [...plan.entries].sort(expenseCompare) : [];
     $('#recent-list').innerHTML = entries.slice(0, 4).map((entry) => renderExpense(entry, false)).join('');
@@ -679,9 +748,37 @@
   $('#quick-expenses').addEventListener('click', (event) => {
     const chip = event.target.closest('[data-quick]');
     if (!chip) return;
-    if (chip.dataset.quick === 'open') { openSheet('expense-sheet'); return; }
+    if (chip.dataset.quick === 'edit') { openQuickEditor(); return; }
     quickAdd(Number(chip.dataset.quick));
   });
+
+  $('#quick-add-item').addEventListener('click', () => {
+    const items = quicks();
+    if (items.length >= MAX_QUICKS) return;
+    const { items: collected, error } = collectQuickRows();
+    if (error) {
+      $('#quick-error').textContent = error;
+      $('#quick-error').classList.remove('hidden');
+      return;
+    }
+    collected.push({ id: uid(), name: '新项目', amount: 1000, category: '餐饮' });
+    $('#quick-edit-list').innerHTML = collected.map(quickRow).join('');
+    $('#quick-error').classList.add('hidden');
+    $('#quick-add-item').disabled = collected.length >= MAX_QUICKS;
+  });
+
+  $('#quick-edit-list').addEventListener('click', (event) => {
+    const remove = event.target.closest('[data-remove]');
+    if (!remove) return;
+    const row = remove.closest('.quick-edit-row');
+    if (row) row.remove();
+    if (!$('#quick-edit-list').querySelector('.quick-edit-row')) {
+      $('#quick-edit-list').innerHTML = '<div class="quick-empty">还没有快捷按钮，点下面加一项</div>';
+    }
+    $('#quick-add-item').disabled = false;
+  });
+
+  $('#quick-save').addEventListener('click', saveQuickItems);
 
   $('#spread-toggle').addEventListener('click', () => setSpread(spreadOn() ? 0 : 7));
   $('#expense-spread').addEventListener('input', () => { updateSpreadHint(); updateOverWarning(); });
