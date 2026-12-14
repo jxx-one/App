@@ -1,0 +1,65 @@
+name: DailyPocket iOS
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: macos-15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run JavaScript tests
+        shell: bash
+        run: |
+          shopt -s nullglob
+          tests=(tests/*.test.js)
+          if ((${#tests[@]} == 0)); then
+            echo "No tests/*.test.js files found; nothing to run."
+            exit 0
+          fi
+          node --test "${tests[@]}"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Build unsigned device archive
+        run: >-
+          xcodebuild -project DailyPocket.xcodeproj
+          -scheme DailyPocket
+          -configuration Release
+          -sdk iphoneos
+          -destination 'generic/platform=iOS'
+          -archivePath build/DailyPocket.xcarchive
+          CODE_SIGNING_ALLOWED=NO
+          CODE_SIGNING_REQUIRED=NO
+          CODE_SIGN_IDENTITY=""
+          archive
+
+      - name: Package unsigned IPA for later signing
+        shell: bash
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/DailyPocket.xcarchive/Products/Applications/DailyPocket.app build/ipa/Payload/DailyPocket.app
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent build/ipa/Payload build/DailyPocket-unsigned.ipa
+
+      - name: Upload unsigned iOS IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: DailyPocket-unsigned-ipa
+          path: build/DailyPocket-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30

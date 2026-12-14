@@ -1,0 +1,8 @@
+# 统一换行，避免在 macOS 构建机上脚本出现 CRLF
+* text=auto
+*.sh text eol=lf
+
+*.png binary
+*.jpg binary
+*.ipa binary
+*.xcarchive binary

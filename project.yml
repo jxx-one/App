@@ -1,0 +1,41 @@
+name: DailyPocket
+options:
+  bundleIdPrefix: com.dailypocket
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    SUPPORTS_MACCATALYST: "NO"
+    GENERATE_INFOPLIST_FILE: "YES"
+    INFOPLIST_KEY_CFBundleDisplayName: "日余"
+    INFOPLIST_KEY_UIUserInterfaceStyle: "Light"
+    INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+    ASSETCATALOG_COMPILER_APPICON_NAME: "AppIcon"
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGN_IDENTITY: ""
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+
+targets:
+  DailyPocket:
+    type: application
+    platform: iOS
+    sources:
+      - path: iOS
+        excludes:
+          - WebResources.sh
+      - path: Assets.xcassets
+        optional: true
+    postCompileScripts:
+      - name: Copy local Web resources
+        script: /bin/sh "${PROJECT_DIR}/iOS/WebResources.sh"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dailypocket.app
+        PRODUCT_NAME: DailyPocket
+        INFOPLIST_KEY_CFBundleDisplayName: "日余"

@@ -1,0 +1,177 @@
+import Foundation
+import SwiftUI
+import UIKit
+import WebKit
+
+@MainActor
+final class WebViewModel: ObservableObject {
+    fileprivate weak var webView: WKWebView?
+    fileprivate var isPageReady = false
+    fileprivate var hasPendingActiveEvent = false
+
+    func notifyPocketActive() {
+        // A scene may become active before the local page finishes loading.
+        guard isPageReady, let webView else {
+            hasPendingActiveEvent = true
+            return
+        }
+        dispatchPocketActive(to: webView)
+    }
+
+    fileprivate func pageDidFinishLoading() {
+        isPageReady = true
+        guard hasPendingActiveEvent, let webView else { return }
+        hasPendingActiveEvent = false
+        dispatchPocketActive(to: webView)
+    }
+
+    private func dispatchPocketActive(to webView: WKWebView) {
+        // Dispatch a fixed event name. No page-provided value is interpolated into JavaScript.
+        webView.evaluateJavaScript(
+            "window.dispatchEvent(new Event('pocketactive'))",
+            completionHandler: nil
+        )
+    }
+}
+
+struct WebViewScreen: UIViewRepresentable {
+    @ObservedObject var model: WebViewModel
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.userContentController.addScriptMessageHandler(
+            PocketLedgerHandler(),
+            contentWorld: .page,
+            name: "ledger"
+        )
+
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.backgroundColor = UIColor(red: 245.0 / 255.0, green: 246.0 / 255.0, blue: 241.0 / 255.0, alpha: 1)
+        webView.scrollView.backgroundColor = webView.backgroundColor
+        webView.isOpaque = false
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
+        webView.navigationDelegate = context.coordinator
+        context.coordinator.model = model
+        model.webView = webView
+
+        if let indexURL = Bundle.main.url(forResource: "Web", withExtension: nil),
+           FileManager.default.fileExists(atPath: indexURL.appendingPathComponent("index.html").path) {
+            context.coordinator.allowedRootURL = indexURL.standardizedFileURL
+            webView.loadFileURL(indexURL.appendingPathComponent("index.html"), allowingReadAccessTo: indexURL)
+        } else {
+            // The Web folder is installed later. Keep the temporary fallback local and blank.
+            webView.loadHTMLString(
+                "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\"><meta name=\"theme-color\" content=\"#F5F6F1\"><style>html,body{margin:0;min-height:100%;background:#F5F6F1}</style></head><body></body></html>",
+                baseURL: URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            )
+        }
+        return webView
+    }
+
+    func updateUIView(_ webView: WKWebView, context: Context) {}
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        var allowedRootURL: URL?
+        weak var model: WebViewModel?
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            model?.pageDidFinishLoading()
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+        ) {
+            guard let url = navigationAction.request.url else {
+                decisionHandler(.cancel)
+                return
+            }
+            decisionHandler(isAllowedLocalURL(url) ? .allow : .cancel)
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationResponse: WKNavigationResponse,
+            decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
+        ) {
+            guard let url = navigationResponse.response.url else {
+                decisionHandler(.cancel)
+                return
+            }
+            decisionHandler(isAllowedLocalURL(url) ? .allow : .cancel)
+        }
+
+        private func isAllowedLocalURL(_ url: URL) -> Bool {
+            guard url.isFileURL, let root = allowedRootURL else { return false }
+            let path = url.standardizedFileURL.path
+            let rootPath = root.path.hasSuffix("/") ? root.path : root.path + "/"
+            return path == root.path || path.hasPrefix(rootPath)
+        }
+    }
+}
+
+private final class PocketLedgerHandler: NSObject, WKScriptMessageHandlerWithReply {
+    private let fileManager = FileManager.default
+    private let fileName = "ledger.json"
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage,
+        replyHandler: @escaping (Any?, String?) -> Void
+    ) {
+        guard let payload = message.body as? [String: Any],
+              let operation = payload["op"] as? String else {
+            replyHandler(nil, "Invalid ledger request")
+            return
+        }
+
+        switch operation {
+        case "load":
+            do {
+                guard fileManager.fileExists(atPath: storageURL.path) else {
+                    replyHandler("", nil)
+                    return
+                }
+                let data = try Data(contentsOf: storageURL)
+                guard let json = String(data: data, encoding: .utf8) else {
+                    throw LedgerError.invalidUTF8
+                }
+                replyHandler(json, nil)
+            } catch {
+                replyHandler(nil, error.localizedDescription)
+            }
+
+        case "save":
+            guard let json = payload["data"] as? String,
+                  let data = json.data(using: .utf8) else {
+                replyHandler(nil, "Invalid ledger JSON string")
+                return
+            }
+            do {
+                _ = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+                let directory = storageURL.deletingLastPathComponent()
+                try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+                try data.write(to: storageURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+                replyHandler(true, nil)
+            } catch {
+                replyHandler(nil, error.localizedDescription)
+            }
+
+        default:
+            replyHandler(nil, "Unsupported ledger operation")
+        }
+    }
+
+    private var storageURL: URL {
+        let supportDirectory = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return supportDirectory.appendingPathComponent(fileName, isDirectory: false)
+    }
+
+    private enum LedgerError: LocalizedError {
+        case invalidUTF8
+        var errorDescription: String? { "Stored ledger is not valid UTF-8" }
+    }
+}

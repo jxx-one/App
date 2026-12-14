@@ -1,0 +1,19 @@
+# Xcode-generated
+*.xcodeproj/
+DerivedData/
+build/
+*.xcuserstate
+xcuserdata/
+
+# Credentials (never commit signing keys)
+*.p12
+*.mobileprovision
+*.provisionprofile
+AuthKey_*.p8
+.env
+.env.*
+
+# Local app data / exports
+ledger.json
+*.xcarchive
+*.ipa

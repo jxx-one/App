@@ -1,0 +1,62 @@
+# 日余 · DailyPocket
+
+一款简洁的中文 iPhone 记账与每日预算 App。用 Windows 编辑、用 GitHub Actions 的 macOS Runner 编译 iOS；账本只保存在本机，不上传云端。
+
+## 功能
+
+- 设定一笔预算和开始／结束日期，最多 366 天。
+- 今日额度按“剩余计划余额 ÷ 还剩天数”每日滚动重算；精确到分，不能整除的余分留给后面的日子。
+- 记录带有日期、分类和备注的消费；先提示今天是否会超额。仍确认记账后，自动调整今天及以后每天的额度。
+- 浏览完整额度计划和近期／全部账单；删除一笔时立即重算。
+- 计划按本机日期运行，支持离线使用。以原生 iOS Application Support 文件保存数据，网页演示模式才使用本机浏览器 LocalStorage。
+- 当开始或结束日期调整会使已有账单跑到新计划之外，App 会先提示并由你选择是否继续；仅会移除范围外的账单。
+
+**预算是自我管理参考，不是银行／支付记录。请自行核对金额；超额提示不阻止你记下消费。**
+
+## 在 Windows 上编辑
+
+1. 解压 `DailyPocket.zip`，确保 `Web`、`iOS`、`Assets.xcassets`、`.github` 和 `project.yml` 都在项目根目录内。
+2. 推荐用 VS Code 打开该文件夹。前端文件在 `Web/`；原生 SwiftUI 源码在 `iOS/`。
+3. Windows 没有 Apple 的 iOS SDK 和 Xcode，所以本地不能编译或直接安装 iPhone App。将项目推送到 GitHub，由 GitHub 的 macOS Runner 编译。
+
+若本机已安装 Node.js 22 或更新版本，在项目根目录可检查计算规则与界面接线（22 项检查）：
+
+```powershell
+node --test "tests/**/*.test.js"
+```
+
+## 上传到 GitHub 并获取构建产物
+
+1. 在 GitHub 创建一个空的新仓库。**避免公开发布个人账本**：源码不含数据，但后续不要把 `ledger.json` 或个人账单附加到仓库或问题反馈。
+2. 安装 Windows 版 [Git](https://git-scm.com/download/win)。在项目根目录打开 PowerShell，依次运行（替换成你自己的仓库 HTTPS 地址）：
+
+```powershell
+git init
+git branch -M main
+git add .
+git commit -m "Initial DailyPocket iOS app"
+git remote add origin https://github.com/你的用户名/你的仓库名.git
+git push -u origin main
+```
+
+3. 打开 GitHub 仓库的 **Actions** 标签，进入 **DailyPocket iOS** 工作流。每次推送会自动跑 JavaScript 测试、生成 Xcode 工程、在 macOS 上构建，并发布一个保留 30 天的构建产物。
+4. 打开最新运行，向下到 **Artifacts**，下载 `DailyPocket-unsigned-ipa`；解压后可看到 `DailyPocket-unsigned.ipa`。
+5. **该 IPA 未签名，只用于后续签名，不可直接在 iPhone 安装。** 需要有效的 Apple Development 证书／签名配置与受信任的安装途径。安全的选择是在你自己的电脑上用 macOS/Xcode 签名；也可以自行配置 GitHub Actions 签名，但那需在仓库 Secrets 中保存个人证书和密码。请勿把证书、私钥、密码或 provision profile 放进源码或公共仓库。
+6. 想要在真机安装并获得自动更新，一般需要 Apple Developer 账号、签名证书与 provisioning profile。免费个人账号通常需要重新签名／安装，且有账号和签名有效期限制。
+
+### GitHub Actions 运行规则
+
+`.github/workflows/ios.yml` 在 `push` 或手动触发时运行。使用 Apple macOS Runner、Xcode 与 XcodeGen，生成未签名 iOS Device archive，再打包上传 Artifact。此工作流**不在 GitHub 代你创建 Apple 签名、TestFlight 或 App Store 发布流程**。仓库设置须保持 Actions 启用，macOS Runner 需可用。
+
+## 开发和验证说明
+
+- 最低部署版本：iOS 16。
+- 前端：无第三方运行时依赖，使用原生 WebKit 本地加载。
+- 数据：原生 App 将版本化 JSON 原子保存到 iOS Application Support；网页预览用 LocalStorage。不会把你的预算提交到网络。
+- 额度计算器在 `Web/budget.js`；Node 测试位于 `tests/budget.test.js`（金额与日期规则）与 `tests/app.test.js`（离线资源、选择器、中文化等接线检查）。
+- 已在 Windows 完成：22 项 JavaScript 检查全通过；界面在浏览器中以 390×844 的 iPhone 视口检查过无横向溢出，并实际走通「设预算 → 记账 → 超额确认 → 后续额度重算 → 删除账单 → 修改计划日期」全流程。
+- 未能验证：Swift 编译、签名与 iPhone 真机运行需要 Apple macOS／Xcode 环境，本机没有 iPhone 编译器、Xcode 或真机，这部分要由 GitHub Actions 的 macOS Runner 首次执行后才能确认。
+
+## 隐私
+
+项目没有注册、分析 SDK 或网络同步功能。用户账本写入 App 沙盒；所有源码与 GitHub Actions 脚本均未包含用户账本内容。项目的 GitHub 仓库可设为 private；请不要提交构建时导出的账本或 Apple 凭据。
