@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const Budget = require('../Web/budget.js');
-const { parseMoney, format, validDate, addDays, days, snapshot, schedule } = Budget;
+const { parseMoney, format, validDate, addDays, days, snapshot, schedule, share, occupied } = Budget;
 
 function plan(total = 10000, expenses = []) {
   return {
@@ -189,4 +189,98 @@ test('覆盖 2 至 366 天、大小余额：预测逐日连续、余分靠后，
       assert.equal(limit, base + (i >= rows.length - extra ? 1 : 0));
     });
   }
+});
+
+test('计划期内追加与扣减都进入总额，可叠加且不影响账目本身', () => {
+  const book = plan(10000, [[d1, 1000]]);
+  assert.equal(snapshot(book, d2).limit, 3000);
+  book.adjustments = [];
+  assert.equal(snapshot(book, d2).limit, 3000);
+  book.adjustments = [{ id: 'a', amount: 4000, createdAt: 1 }];
+  assert.equal(snapshot(book, d2).remaining, 13000);
+  assert.equal(snapshot(book, d2).limit, 4333);
+  book.adjustments.push({ id: 'b', amount: -6000, createdAt: 2 });
+  assert.equal(snapshot(book, d2).remaining, 7000);
+  assert.equal(snapshot(book, d2).limit, 2333);
+  assert.equal(Budget.adjustments(book), -2000);
+  assert.equal(book.entries.length, 1);
+});
+
+test('分摊按天平均且余分靠前，单日份额之和等于原金额', () => {
+  const entry = { date: d1, amount: 400, spread: 2 };
+  assert.equal(share(entry, d1), 200);
+  assert.equal(share(entry, d2), 200);
+  assert.equal(share(entry, d3), 0);
+  assert.equal(share(entry, '2026-03-31'), 0);
+
+  const odd = { date: d1, amount: 401, spread: 2 };
+  assert.equal(share(odd, d1), 201);
+  assert.equal(share(odd, d2), 200);
+  assert.equal(share(odd, d1) + share(odd, d2), 401);
+
+  const short = { date: d2, amount: 1001, spread: 3 };
+  const parts = [d2, d3, d4].map((iso) => share(short, iso));
+  assert.deepEqual(parts, [334, 334, 333]);
+  assert.equal(parts.reduce((a, b) => a + b, 0), 1001);
+
+  assert.equal(share({ date: d1, amount: 500 }, d1), 500);
+  assert.equal(share({ date: d1, amount: 500, spread: 1 }, d1), 500);
+  assert.equal(share({ date: d1, amount: 500, spread: 1 }, d2), 0);
+});
+
+test('分摊的大额支出只按到期部分占用预算，不会砸穿当天额度', () => {
+  const book = plan(500000, []);
+  book.end = addDays(d1, 29);
+  book.entries.push({ id: 'big', date: d1, amount: 300000, event: 'split', spread: 30, category: '购物', note: '电脑', createdAt: 1 });
+
+  const first = snapshot(book, d1);
+  assert.equal(first.todaySpent, 10000);
+  assert.equal(first.spent, 10000);
+  assert.equal(first.remaining, 490000);
+  assert.equal(first.limit, 16666);
+  assert.equal(first.left, 6666);
+  assert.equal(first.over, 0);
+
+  const tenth = snapshot(book, addDays(d1, 9));
+  assert.equal(tenth.spent, 100000);
+  assert.equal(tenth.remaining, 400000);
+  assert.equal(tenth.daysLeft, 21);
+  assert.equal(tenth.limit, 19523);
+
+  assert.equal(occupied(book, d1), 10000);
+  assert.equal(occupied(book, addDays(d1, 29)), 300000);
+  assert.equal(occupied(book, addDays(d1, 30)), 300000);
+});
+
+test('分摊跨越计划结束日时，过期后结清全款，避免结余虚高', () => {
+  const book = plan(10000, []);
+  book.end = d2;
+  book.entries.push({ id: 'x', date: d2, amount: 6000, spread: 10, category: '其他', note: '', createdAt: 1 });
+  assert.equal(occupied(book, d2), 600);
+  assert.equal(snapshot(book, d2).remaining, 9400);
+  assert.equal(occupied(book, d3), 6000);
+  assert.deepEqual(snapshot(book, d3), {
+    remaining: 4000, spent: 6000, todaySpent: 0, limit: 0, left: 0,
+    over: 0, daysLeft: 0, tomorrow: 0, expired: true
+  });
+});
+
+test('分摊与普通账目混用、叠加调整后总额守恒', () => {
+  const book = plan(30000, []);
+  book.end = d4;
+  book.adjustments = [{ id: 'a', amount: 5000, createdAt: 1 }];
+  book.entries.push({ id: 'n', date: d1, amount: 1000, category: '餐饮', note: '', createdAt: 2 });
+  book.entries.push({ id: 's', date: d1, amount: 2000, spread: 2, category: '购物', note: '', createdAt: 3 });
+
+  assert.equal(snapshot(book, d1).spent, 2000);
+  assert.equal(snapshot(book, d1).todaySpent, 2000);
+  assert.equal(snapshot(book, d1).remaining, 33000);
+  assert.equal(snapshot(book, d2).spent, 3000);
+  assert.equal(snapshot(book, d2).todaySpent, 1000);
+  assert.equal(snapshot(book, d3).spent, 3000);
+  assert.equal(snapshot(book, d3).todaySpent, 0);
+  assert.equal(snapshot(book, d3).remaining, 32000);
+
+  const total = Budget.schedule(book, d3).reduce((sum, row) => sum + row.limit, 0);
+  assert.equal(total, 32000);
 });

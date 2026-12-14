@@ -43,16 +43,49 @@
     return count > 0 && balance > 0 ? Math.floor(balance / count) : 0;
   }
 
+  // 计划期内追加或扣减的金额合计（可为负）。
+  function adjustments(plan) {
+    let sum = 0;
+    for (const item of plan.adjustments || []) sum += item.amount || 0;
+    return sum;
+  }
+
+  // 单笔账目在指定日期占用的预算：不分摊时全落在记账当天。
+  // 分摊时按天平均，除不尽的零头加在前几天，总额一分不差。
+  function share(entry, iso) {
+    const span = entry.spread > 1 ? Math.floor(entry.spread) : 1;
+    if (span === 1) return entry.date === iso ? entry.amount : 0;
+    const offset = days(entry.date, iso) - 1;
+    if (offset < 0 || offset >= span) return 0;
+    return Math.floor(entry.amount / span) + (offset < entry.amount % span ? 1 : 0);
+  }
+
+  // 截至今天已经占用的预算：普通账目立刻占满，分摊账目只占到期的部分。
+  // 计划结束后结清，剩余未到期分摊一次性计入，避免结余虚高。
+  function occupied(plan, todayISO) {
+    const settled = todayISO > plan.end;
+    let sum = 0;
+    for (const entry of plan.entries) {
+      const span = entry.spread > 1 ? Math.floor(entry.spread) : 1;
+      if (span === 1 || settled) { sum += entry.amount; continue; }
+      const passed = days(entry.date, todayISO) - 1;
+      if (passed < 0) continue;
+      if (passed >= span) { sum += entry.amount; continue; }
+      sum += Math.floor(entry.amount / span) * (passed + 1)
+        + Math.min(entry.amount % span, passed + 1);
+    }
+    return sum;
+  }
+
   function snapshot(plan, todayISO = today()) {
-    let spent = 0;
     let todaySpent = 0;
     // 拨回时钟后，已有的未来日期账目仍是实支，不在预测中再扣一次。
-    for (const entry of plan.entries) {
-      spent += entry.amount;
-      if (entry.date === todayISO) todaySpent += entry.amount;
-    }
-    const remaining = plan.total - spent;
+    for (const entry of plan.entries) todaySpent += share(entry, todayISO);
+    const spent = occupied(plan, todayISO);
+    const remaining = plan.total + adjustments(plan) - spent;
     const expired = todayISO > plan.end;
+    // 计划结束后不再有“今日”的概念，分摊的余下份额已在 occupied 中结清。
+    if (expired) todaySpent = 0;
     const started = todayISO >= plan.start;
     const daysLeft = days(started ? todayISO : plan.start, plan.end);
     const limit = started ? quota(remaining + todaySpent, daysLeft) : 0;
@@ -80,7 +113,10 @@
     return result;
   }
 
-  const Budget = { parseMoney, format, today, addDays, days, validDate, snapshot, schedule };
+  const Budget = {
+    parseMoney, format, today, addDays, days, validDate,
+    adjustments, share, occupied, snapshot, schedule
+  };
   if (typeof window !== 'undefined') window.Budget = Budget;
   if (typeof module !== 'undefined' && module.exports) module.exports = Budget;
 })();

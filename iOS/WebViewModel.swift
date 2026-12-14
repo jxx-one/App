@@ -52,6 +52,12 @@ struct WebViewScreen: UIViewRepresentable {
         webView.scrollView.backgroundColor = webView.backgroundColor
         webView.isOpaque = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
+        // 固定缩放比例：捏合、双击都不改变页面大小。
+        webView.scrollView.minimumZoomScale = 1
+        webView.scrollView.maximumZoomScale = 1
+        webView.scrollView.bouncesZoom = false
+        webView.scrollView.pinchGestureRecognizer?.isEnabled = false
+        webView.scrollView.delegate = context.coordinator
         webView.navigationDelegate = context.coordinator
         context.coordinator.model = model
         model.webView = webView
@@ -72,9 +78,16 @@ struct WebViewScreen: UIViewRepresentable {
 
     func updateUIView(_ webView: WKWebView, context: Context) {}
 
-    final class Coordinator: NSObject, WKNavigationDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, UIScrollViewDelegate {
         var allowedRootURL: URL?
         weak var model: WebViewModel?
+
+        // 返回 nil 表示不提供可缩放的视图，双保险禁用捏合缩放。
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? { nil }
+
+        func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+            scrollView.setZoomScale(1, animated: false)
+        }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             model?.pageDidFinishLoading()

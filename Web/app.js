@@ -5,63 +5,205 @@
   const money = Budget.format;
   const editableMoney = (cents) => `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
   const icons = { 餐饮: '🍜', 交通: '🚇', 购物: '🛍️', 娱乐: '🎧', 居住: '⌂', 其他: '✦' };
+  const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  const safeText = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+
   let book = Book.empty();
   let currentCategory = '餐饮';
   let toastTimer;
-  const isoDate = (date) => date.toISOString().slice(0, 10);
-  const safeText = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+  let editingId = null;
+  let calendarTarget = null;
+  let calendarCursor = null;
+  let pendingExpense = null;
+  let pendingConfirmAction = null;
+
   const currentPlan = () => book.plan;
   const today = () => Budget.today();
+  const isoOf = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const cnDate = (iso) => {
+    if (!Budget.validDate(iso)) return '选择日期';
+    const [year, month, day] = iso.split('-');
+    return `${Number(year)}年${Number(month)}月${Number(day)}日`;
+  };
+  const cnShort = (iso) => {
+    if (!Budget.validDate(iso)) return '选择日期';
+    const [, month, day] = iso.split('-');
+    return `${Number(month)}月${Number(day)}日`;
+  };
   const dayLabel = (iso) => {
     if (iso === today()) return '今天';
-    const now = new Date();
-    const d = new Date(iso + 'T12:00:00');
-    return ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()];
+    const date = new Date(`${iso}T12:00:00`);
+    return ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][date.getDay()];
   };
+
   function toast(message) {
-    const node = $('#toast'); node.textContent = message; node.classList.add('visible');
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => node.classList.remove('visible'), 2300);
+    const node = $('#toast');
+    node.textContent = message;
+    node.classList.add('visible');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => node.classList.remove('visible'), 2300);
   }
-  async function persist() { try { await Book.save(book); return true; } catch (error) { toast(error.message || '保存失败，请稍后重试'); return false; } }
+
+  async function persist() {
+    try { await Book.save(book); return true; }
+    catch (error) { toast(error.message || '保存失败，请稍后重试'); return false; }
+  }
+
+  /* ---------------- 日期字段与中文日历 ---------------- */
+
+  function setDateField(id, iso) {
+    $('#' + id).value = iso;
+    const text = $('#' + id + '-text');
+    if (text) text.textContent = id === 'expense-date' && iso === today() ? '今天' : cnDate(iso);
+  }
+
+  function openCalendar(targetId) {
+    calendarTarget = targetId;
+    const current = $('#' + targetId).value;
+    calendarCursor = (Budget.validDate(current) ? current : today()).slice(0, 7);
+    $('#calendar-sub').textContent = targetId === 'expense-date' ? '记账日期'
+      : targetId === 'plan-start' ? '开始日期' : '结束日期';
+    renderCalendar();
+    $('#calendar-modal').classList.remove('hidden');
+  }
+
+  function closeCalendar() {
+    $('#calendar-modal').classList.add('hidden');
+    calendarTarget = null;
+  }
+
+  function renderCalendar() {
+    const [year, month] = calendarCursor.split('-').map(Number);
+    $('#calendar-month').textContent = `${year}年${month}月`;
+    const selected = calendarTarget ? $('#' + calendarTarget).value : '';
+    const nowIso = today();
+    const cells = [];
+    const leading = new Date(year, month - 1, 1).getDay();
+    for (let i = leading; i > 0; i--) {
+      const date = new Date(year, month - 1, 1 - i);
+      cells.push({ iso: isoOf(date), day: date.getDate(), out: true });
+    }
+    const total = new Date(year, month, 0).getDate();
+    for (let day = 1; day <= total; day++) {
+      const date = new Date(year, month - 1, day);
+      cells.push({ iso: isoOf(date), day, out: false });
+    }
+    let nextMonthDay = 1;
+    while (cells.length % 7 !== 0) {
+      const date = new Date(year, month, nextMonthDay++);
+      cells.push({ iso: isoOf(date), day: date.getDate(), out: true });
+    }
+    const html = cells.map((cell) => {
+      const classes = ['calendar-day'];
+      if (cell.out) classes.push('out');
+      if (cell.iso === nowIso) classes.push('today');
+      if (cell.iso === selected) classes.push('selected');
+      return `<button type="button" class="${classes.join(' ')}" data-iso="${cell.iso}" aria-label="${cnDate(cell.iso)}">${cell.day}</button>`;
+    }).join('');
+    $('#calendar-grid').innerHTML = html;
+  }
+
+  function shiftMonth(delta) {
+    const [year, month] = calendarCursor.split('-').map(Number);
+    const date = new Date(year, month - 1 + delta, 1);
+    calendarCursor = isoOf(date).slice(0, 7);
+    renderCalendar();
+  }
+
+  function pickDate(iso) {
+    if (!calendarTarget || !Budget.validDate(iso)) return;
+    const target = calendarTarget;
+    setDateField(target, iso);
+    closeCalendar();
+    if (target === 'expense-date') { updateSpreadLimit(); updateOverWarning(); }
+  }
+
+  /* ---------------- 分摊 ---------------- */
+
+  function maxSpreadDays() {
+    const plan = currentPlan();
+    const date = $('#expense-date').value;
+    if (!plan || !Budget.validDate(date)) return 366;
+    return Math.max(2, Math.min(366, Budget.days(date, plan.end)));
+  }
+
+  function spreadOn() { return $('#spread-toggle').getAttribute('aria-expanded') === 'true'; }
+
+  function setSpread(days) {
+    const on = Number(days) >= 2;
+    $('#spread-toggle').setAttribute('aria-expanded', on ? 'true' : 'false');
+    $('#spread-panel').classList.toggle('hidden', !on);
+    $('#expense-spread').value = on ? Math.min(Number(days), maxSpreadDays()) : 7;
+    updateSpreadLimit();
+    updateOverWarning();
+  }
+
+  function updateSpreadLimit() {
+    const max = maxSpreadDays();
+    $('#expense-spread').max = String(max);
+    updateSpreadHint();
+  }
+
+  function updateSpreadHint() {
+    const amount = Budget.parseMoney($('#expense-amount').value);
+    const days = Math.max(2, Math.min(366, parseInt($('#expense-spread').value, 10) || 7));
+    $('#spread-hint').textContent = amount ? `每天约 ¥${money(Math.floor(amount / days))}` : '每天约 ¥0.00';
+  }
+
+  /* ---------------- 渲染 ---------------- */
+
   function expenseCompare(a, b) { return b.date.localeCompare(a.date) || b.createdAt - a.createdAt; }
+
   function renderExpense(entry, removable) {
-    const date = entry.date === today() ? '今天' : entry.date.slice(5).replace('-', '/');
+    const date = entry.date === today() ? '今天' : cnShort(entry.date);
+    const category = safeText(entry.category || '其他');
     const note = entry.note ? ` · ${safeText(entry.note)}` : '';
-    return `<article class="expense-row"><div class="expense-symbol">${icons[entry.category] || '✦'}</div><div><div class="expense-title">${safeText(entry.category || '其他')}${note}</div><div class="expense-meta">${date} · ${safeText(entry.category || '其他')}</div></div><div class="expense-value">−¥${money(entry.amount)}</div>${removable ? `<button class="delete-expense" data-delete="${safeText(entry.id)}" aria-label="删除${safeText(entry.note || entry.category)}">×</button>` : '<span></span>'}</article>`;
+    const tag = entry.spread > 1 ? `<span class="expense-spread-tag">分摊 ${entry.spread} 天</span>` : '';
+    const meta = entry.spread > 1 ? `${date} · ${category} · 每天约 ¥${money(Budget.share(entry, entry.date))}` : `${date} · ${category}`;
+    return `<article class="expense-row editable" data-edit="${safeText(entry.id)}" role="button" tabindex="0">
+      <div class="expense-symbol">${icons[entry.category] || '✦'}</div>
+      <div class="expense-main"><div class="expense-title">${category}${note}${tag}</div><div class="expense-meta">${meta}</div></div>
+      <div class="expense-value">−¥${money(entry.amount)}</div>
+      ${removable ? `<button class="delete-expense" data-delete="${safeText(entry.id)}" aria-label="删除这笔">×</button>` : '<span></span>'}
+    </article>`;
   }
+
   function renderForecast(plan, snap) {
     const list = $('#forecast-list');
     if (!plan) { list.innerHTML = ''; $('#forecast-empty').classList.remove('hidden'); return; }
     $('#forecast-empty').classList.add('hidden');
-    const future = Budget.schedule(plan, today());
     const rows = [];
-    if (today() >= plan.start && today() <= plan.end) rows.push({ date: today(), limit: snap.limit, today: true, spent: snap.todaySpent });
-    rows.push(...future.slice(0, 3));
-    if (!rows.length) { list.innerHTML = `<div class="forecast-row"><div class="forecast-day">✓</div><div><div class="forecast-date">计划已结束</div><div class="forecast-weekday">总结本期账单</div></div><div class="forecast-limit">¥${money(snap.remaining)}<span class="forecast-label">本期结余</span></div></div>`; return; }
-    const maxLimit = Math.max(1, ...rows.map(r => r.limit));
+    const now = today();
+    if (now >= plan.start && now <= plan.end) rows.push({ date: now, limit: snap.limit, today: true });
+    rows.push(...Budget.schedule(plan, now).slice(0, 3));
+    if (!rows.length) {
+      list.innerHTML = `<div class="forecast-row"><div class="forecast-day">✓</div><div><div class="forecast-date">计划已结束</div><div class="forecast-weekday">总结本期账单</div></div><div class="forecast-limit">¥${money(snap.remaining)}<span class="forecast-label">本期结余</span></div></div>`;
+      return;
+    }
+    const maxLimit = Math.max(1, ...rows.map((row) => row.limit));
     list.innerHTML = rows.map((row) => {
-      const iso = row.date;
-      const isToday = row.today;
-      const shortDay = isToday ? '今' : iso.slice(8);
-      const label = isToday ? '今日额度' : `${dayLabel(iso)} · ${iso.slice(5).replace('-', '/')}`;
+      const isToday = Boolean(row.today);
       const bar = Math.min(100, Math.round((row.limit / maxLimit) * 100));
+      const label = isToday ? '今日额度' : `${dayLabel(row.date)} · ${cnShort(row.date)}`;
       const note = isToday && snap.over > 0 ? `已超 ¥${money(snap.over)}` : isToday ? `还能花 ¥${money(snap.left)}` : '预计可用';
-      return `<div class="forecast-row"><div class="forecast-day">${shortDay}</div><div><div class="forecast-date">${label}</div><div class="forecast-track"><span style="width:${bar}%"></span></div></div><div class="forecast-limit">¥${money(row.limit)}<span class="forecast-label">${note}</span></div></div>`;
+      return `<div class="forecast-row"><div class="forecast-day">${isToday ? '今' : cnShort(row.date).replace('月', '/').replace('日', '')}</div><div><div class="forecast-date">${label}</div><div class="forecast-track"><span style="width:${bar}%"></span></div></div><div class="forecast-limit">¥${money(row.limit)}<span class="forecast-label">${note}</span></div></div>`;
     }).join('');
   }
+
   function render() {
     const plan = currentPlan();
     const now = today();
     const snap = plan ? Budget.snapshot(plan, now) : null;
-    $('#date-label').textContent = now.replaceAll('-', '.');
+    $('#date-label').textContent = cnShort(now);
     $('#days-label').textContent = plan ? (snap.expired ? '计划已结束' : snap.daysLeft ? `还有 ${snap.daysLeft} 天` : '等待计划开始') : '还没有预算计划';
+
     const active = plan && now >= plan.start && now <= plan.end;
     const amountNode = $('#hero-amount');
     if (active) {
       amountNode.classList.remove('text-mode');
       $('#hero-title').textContent = snap.over > 0 ? '今天已超出' : '今天还能花';
       $('#hero-currency').textContent = '¥';
-      $('#hero-limit').textContent = money(snap.over > 0 ? snap.over : snap.limit);
+      $('#hero-limit').textContent = money(snap.over > 0 ? snap.over : snap.left);
     } else if (plan && snap.expired) {
       amountNode.classList.remove('text-mode');
       $('#hero-title').textContent = '本期结余';
@@ -71,11 +213,18 @@
       amountNode.classList.add('text-mode');
       $('#hero-title').textContent = '预算尚未开始';
       $('#hero-currency').textContent = '';
-      $('#hero-limit').textContent = plan ? `${plan.start.slice(5).replace('-', '.')} 开始` : '先设一笔预算';
+      $('#hero-limit').textContent = plan ? `${Number(plan.start.slice(5, 7))}月${Number(plan.start.slice(8))}日开始` : '先设一笔预算';
     }
-    $('#hero-subtitle').textContent = !plan ? '设定一笔总预算，日余帮你安排每天的节奏。' : snap.expired ? `本期共花 ¥${money(snap.spent)}，记下的账单都在这里。` : now < plan.start ? `从 ${plan.start.replaceAll('-', '.')} 开始 · 总预算 ¥${money(plan.total)}` : snap.over > 0 ? `今天超了 ¥${money(snap.over)}，明日额度已经为你重新安排。` : `剩余 ¥${money(Math.max(0, snap.remaining))} · ${plan.start.slice(5).replace('-', '/')} — ${plan.end.slice(5).replace('-', '/')}`;
-    const spent = snap ? snap.spent : 0, total = plan ? plan.total : 0;
-    $('#progress-spent').textContent = `已花 ¥${money(spent)}`;
+
+    $('#hero-subtitle').textContent = !plan ? '设定一笔总预算，日余帮你安排每天的节奏。'
+      : snap.expired ? `本期共花 ¥${money(snap.spent)}，记下的账单都在这里。`
+      : now < plan.start ? `从 ${cnDate(plan.start)} 开始 · 总预算 ¥${money(plan.total + Budget.adjustments(plan))}`
+      : snap.over > 0 ? `今天超了 ¥${money(snap.over)}，明日额度已经为你重新安排。`
+      : `剩余 ¥${money(Math.max(0, snap.remaining))} · ${cnShort(plan.start)} — ${cnShort(plan.end)}`;
+
+    const spent = snap ? snap.spent : 0;
+    const total = plan ? plan.total + Budget.adjustments(plan) : 0;
+    $('#progress-spent').textContent = `已用 ¥${money(spent)}`;
     $('#progress-total').textContent = `共 ¥${money(total)}`;
     $('#progress-fill').style.width = `${total > 0 ? Math.min(100, spent / total * 100) : 0}%`;
     $('#spent-amount').textContent = money(spent);
@@ -85,75 +234,231 @@
     $('#days-left').textContent = snap ? snap.daysLeft : '—';
     $('#over-amount').textContent = money(snap ? snap.over : 0);
     $('#over-note').textContent = snap && snap.over > 0 ? '已重新安排后续额度' : '没有超额';
+
     renderForecast(plan, snap);
+
     const entries = plan ? [...plan.entries].sort(expenseCompare) : [];
-    $('#recent-list').innerHTML = entries.slice(0, 4).map(e => renderExpense(e, false)).join('');
+    $('#recent-list').innerHTML = entries.slice(0, 4).map((entry) => renderExpense(entry, false)).join('');
     $('#recent-empty').classList.toggle('hidden', entries.length > 0);
     $('#recent-list').classList.toggle('hidden', entries.length === 0);
     $('#show-all-expenses').classList.toggle('hidden', entries.length < 5);
     $('#plan-open-secondary').classList.toggle('hidden', !plan);
   }
+
+  /* ---------------- 弹层 ---------------- */
+
   function openSheet(id) {
-    $$('.sheet').forEach(sheet => sheet.classList.add('hidden'));
-    $('#scrim').classList.remove('hidden'); $('#' + id).classList.remove('hidden');
+    $$('.sheet').forEach((sheet) => sheet.classList.add('hidden'));
+    $('#scrim').classList.remove('hidden');
+    $('#' + id).classList.remove('hidden');
     document.body.style.overflow = 'hidden';
-    if (id === 'expense-sheet') { $('#expense-date').value = today(); setTimeout(() => $('#expense-amount').focus({ preventScroll: true }), 200); updateOverWarning(); }
+    if (id === 'expense-sheet') {
+      if (!editingId) setDateField('expense-date', today());
+      updateSpreadLimit();
+      updateOverWarning();
+      setTimeout(() => $('#expense-amount').focus({ preventScroll: true }), 200);
+    }
     if (id === 'plan-sheet') fillPlanForm();
     if (id === 'expenses-sheet') renderAllExpenses();
   }
+
   function closeSheets() {
-    $$('.sheet').forEach(sheet => sheet.classList.add('hidden')); $('#scrim').classList.add('hidden'); document.body.style.overflow = '';
+    $$('.sheet').forEach((sheet) => sheet.classList.add('hidden'));
+    $('#scrim').classList.add('hidden');
+    document.body.style.overflow = '';
   }
+
   function fillPlanForm() {
-    const p = currentPlan(), now = today();
-    $('#plan-total').value = p ? editableMoney(p.total) : '';
-    $('#plan-start').value = p ? p.start : now;
-    $('#plan-end').value = p ? p.end : Budget.addDays(now, 29);
+    const plan = currentPlan();
+    const now = today();
+    $('#plan-total').value = plan ? editableMoney(plan.total) : '';
+    setDateField('plan-start', plan ? plan.start : now);
+    setDateField('plan-end', plan ? plan.end : Budget.addDays(now, 29));
     $('#plan-error').classList.add('hidden');
-    $('#reset-plan').classList.toggle('hidden', !p && !book.archives.length);
+    $('#reset-plan').classList.toggle('hidden', !plan);
+    const block = $('#adjust-block');
+    block.classList.toggle('hidden', !plan);
+    if (plan) {
+      const delta = Budget.adjustments(plan);
+      $('#adjust-total').textContent = `¥${money(plan.total + delta)}`;
+      $('#adjust-delta').textContent = `${delta >= 0 ? '+' : '-'}¥${money(Math.abs(delta))}`;
+      const count = (plan.adjustments || []).length;
+      $('#adjust-note').textContent = count ? `已调整 ${count} 次，剩余和每日额度会跟着变化。` : '中途发工资、临时调整，都可以加进来。';
+    }
   }
+
   function renderAllExpenses() {
     const entries = currentPlan() ? [...currentPlan().entries].sort(expenseCompare) : [];
-    $('#all-expenses-list').innerHTML = entries.length ? entries.map(e => renderExpense(e, true)).join('') : '<div class="no-records">目前还没有账单</div>';
+    $('#all-expenses-list').innerHTML = entries.length ? entries.map((entry) => renderExpense(entry, true)).join('') : '<div class="no-records">目前还没有账单</div>';
   }
+
   function renderAllSchedule() {
     const plan = currentPlan();
     if (!plan) { $('#all-schedule-list').innerHTML = '<div class="no-records">请先设置预算计划</div>'; return; }
-    const now = today(), snap = Budget.snapshot(plan, now), rows = [];
-    if (now >= plan.start && now <= plan.end) rows.push({ date: now, limit: snap.limit, today: true, label: '今天' });
+    const now = today();
+    const snap = Budget.snapshot(plan, now);
+    const rows = [];
+    if (now >= plan.start && now <= plan.end) rows.push({ date: now, limit: snap.limit, today: true });
     rows.push(...Budget.schedule(plan, now));
-    if (now < plan.start) rows.unshift(...[]);
-    $('#schedule-caption').textContent = now < plan.start ? `计划从 ${plan.start} 开始 · 共 ${Budget.days(plan.start, plan.end)} 天` : snap.expired ? `计划已结束 · 本期实际花费 ¥${money(snap.spent)}` : `剩余 ${snap.daysLeft} 天 · 预计结余 ¥${money(Math.max(0, snap.remaining))}`;
-    $('#all-schedule-list').innerHTML = rows.length ? rows.map(row => `<div class="schedule-table-row ${row.today ? 'today-row' : ''}"><div class="schedule-table-date">${row.today ? '今 ·' : row.date.slice(5).replace('-', '/')}</div><div class="schedule-table-week">${row.today ? `今日已花 ¥${money(snap.todaySpent)}` : dayLabel(row.date)}</div><div class="schedule-table-value">¥${money(row.limit)}</div></div>`).join('') : '<div class="no-records">计划结束后没有后续额度</div>';
+    $('#schedule-caption').textContent = now < plan.start ? `计划从 ${cnDate(plan.start)} 开始 · 共 ${Budget.days(plan.start, plan.end)} 天`
+      : snap.expired ? `计划已结束 · 本期实际花费 ¥${money(snap.spent)}`
+      : `剩余 ${snap.daysLeft} 天 · 预计结余 ¥${money(Math.max(0, snap.remaining))}`;
+    $('#all-schedule-list').innerHTML = rows.length ? rows.map((row) => `<div class="schedule-table-row ${row.today ? 'today-row' : ''}"><div class="schedule-table-date">${row.today ? '今 ·' : cnShort(row.date)}</div><div class="schedule-table-week">${row.today ? `今日已花 ¥${money(snap.todaySpent)}` : dayLabel(row.date)}</div><div class="schedule-table-value">¥${money(row.limit)}</div></div>`).join('') : '<div class="no-records">计划结束后没有后续额度</div>';
   }
-  function setActiveNav(name) { $$('.nav-item').forEach(button => button.classList.toggle('active', button.dataset.view === name)); }
+
+  function setActiveNav(name) { $$('.nav-item').forEach((button) => button.classList.toggle('active', button.dataset.view === name)); }
+
   function changeNav(name) {
     setActiveNav(name);
     if (name === 'plan') openSheet('plan-sheet');
     else if (name === 'expenses') openSheet('expenses-sheet');
     else closeSheets();
   }
+
+  /* ---------------- 记账 / 修改 ---------------- */
+
   function updateOverWarning() {
     const amount = Budget.parseMoney($('#expense-amount').value);
     const date = $('#expense-date').value;
     const plan = currentPlan();
     const warning = $('#expense-warning');
-    if (!amount || !date || !plan || date !== today() || date < plan.start || date > plan.end) { warning.classList.add('hidden'); return; }
-    const snap = Budget.snapshot(plan, date);
-    const wouldOver = Math.max(0, snap.todaySpent + amount - snap.limit);
-    warning.classList.toggle('hidden', wouldOver <= 0);
-    if (wouldOver > 0) $('#expense-warning-copy').textContent = `本笔记入后今日共超出 ¥${money(wouldOver)}，之后每天的额度会自动重算。`;
+    if (!amount || !date || !plan || date !== today() || date < plan.start || date > plan.end) {
+      warning.classList.add('hidden');
+      return;
+    }
+    const others = plan.entries.filter((entry) => entry.id !== editingId);
+    const before = Budget.snapshot(plan, date);
+    const preview = Budget.snapshot({ ...plan, entries: [...others, { id: 'preview', date, amount, spread: currentSpread(), category: currentCategory, note: '', createdAt: 0 }] }, date);
+    const extra = Math.max(0, preview.over - before.over);
+    warning.classList.toggle('hidden', extra <= 0);
+    if (extra > 0) $('#expense-warning-copy').textContent = `本笔记入后今日共超出 ¥${money(extra)}，之后每天的额度会自动重算。`;
   }
-  async function saveExpense(amount, date, note, category) {
+
+  function currentSpread() {
+    if (!spreadOn()) return 1;
+    const days = parseInt($('#expense-spread').value, 10);
+    return Number.isFinite(days) && days >= 2 ? Math.min(days, maxSpreadDays()) : 1;
+  }
+
+  function resetExpenseForm() {
+    editingId = null;
+    $('#expense-form').reset();
+    currentCategory = '餐饮';
+    $$('.category-chip').forEach((chip) => chip.classList.toggle('selected', chip.dataset.category === '餐饮'));
+    setDateField('expense-date', today());
+    setSpread(0);
+    $('#expense-title').textContent = '记一笔';
+    $('#expense-submit').innerHTML = '确认记账 <span>→</span>';
+    $('#expense-delete').classList.add('hidden');
+    $('#expense-warning').classList.add('hidden');
+  }
+
+  function openExpenseEditor(id) {
     const plan = currentPlan();
-    if (!plan) { closeSheets(); openSheet('plan-sheet'); toast('请先设定一个预算计划'); return; }
-    const entry = { id: (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`), date, amount, category, note, createdAt: Date.now() };
+    if (!plan) return;
+    const entry = plan.entries.find((item) => item.id === id);
+    if (!entry) return;
+    editingId = id;
+    currentCategory = entry.category || '其他';
+    $('#expense-amount').value = editableMoney(entry.amount);
+    setDateField('expense-date', entry.date);
+    $('#expense-note').value = entry.note || '';
+    setSpread(entry.spread > 1 ? entry.spread : 0);
+    $$('.category-chip').forEach((chip) => chip.classList.toggle('selected', chip.dataset.category === currentCategory));
+    $('#expense-title').textContent = '修改这笔';
+    $('#expense-submit').innerHTML = '保存修改 <span>→</span>';
+    $('#expense-delete').classList.remove('hidden');
+    closeSheets();
+    openSheet('expense-sheet');
+  }
+
+  async function commitExpense({ amount, date, note, category, spread }) {
+    const plan = currentPlan();
+    if (!plan) return;
+    if (editingId) {
+      const entry = plan.entries.find((item) => item.id === editingId);
+      if (!entry) return;
+      const backup = { ...entry };
+      Object.assign(entry, { amount, date, note, category, spread, updatedAt: Date.now() });
+      if (!await persist()) { Object.assign(entry, backup); return; }
+      resetExpenseForm();
+      closeSheets();
+      render();
+      toast('已保存修改，额度已重算');
+      return;
+    }
+    const entry = { id: uid(), date, amount, category, note, spread, createdAt: Date.now() };
     plan.entries.push(entry);
     if (!await persist()) { plan.entries.pop(); return; }
-    closeSheets(); render(); toast('已记下这笔，后续额度已更新');
+    resetExpenseForm();
+    closeSheets();
+    render();
+    toast(spread > 1 ? `已记下，按 ${spread} 天分摊` : '已记下这笔，后续额度已更新');
   }
-  let pendingExpense = null;
-  let pendingConfirmAction = null;
+
+  async function handleExpenseSubmit(event) {
+    event.preventDefault();
+    const amount = Budget.parseMoney($('#expense-amount').value);
+    const date = $('#expense-date').value;
+    if (!amount) { toast('请输入有效金额，最多保留两位小数'); $('#expense-amount').focus(); return; }
+    if (!Budget.validDate(date)) { toast('请选择有效日期'); return; }
+    const plan = currentPlan();
+    if (!plan) { closeSheets(); openSheet('plan-sheet'); toast('请先设定一个预算计划'); return; }
+    if (date < plan.start || date > plan.end) { toast(`日期需在计划期内：${cnDate(plan.start)} 至 ${cnDate(plan.end)}`); return; }
+
+    const category = currentCategory;
+    const note = $('#expense-note').value.trim();
+    let spread = currentSpread();
+    if (spreadOn()) {
+      const raw = parseInt($('#expense-spread').value, 10);
+      if (!Number.isFinite(raw) || raw < 2) { toast('分摊天数至少 2 天'); return; }
+      const max = maxSpreadDays();
+      if (raw > max) { toast(`分摊最多 ${max} 天，已按上限处理`); spread = max; }
+    }
+
+    const now = today();
+    if (date === now) {
+      const others = plan.entries.filter((entry) => entry.id !== editingId);
+      const before = Budget.snapshot(plan, now);
+      const after = Budget.snapshot({ ...plan, entries: [...others, { id: 'pending', date, amount, spread, category, note, createdAt: 0 }] }, now);
+      if (after.over > before.over) {
+        pendingExpense = { amount, date, note, category, spread };
+        requestConfirm({
+          title: editingId ? '修改后今天会超出额度' : '这笔会超出今天的额度',
+          copy: '保存后，日余会自动重算之后的每天额度。',
+          cancel: editingId ? '先不改' : '先不记',
+          confirm: editingId ? '仍要保存' : '仍要记账',
+          leftLabel: '今天还剩',
+          leftValue: `¥${money(before.left)}`,
+          rightLabel: '明天起建议',
+          rightValue: `¥${money(after.tomorrow)} / 天`,
+          onConfirm: async () => { const item = pendingExpense; clearConfirm(); if (item) await commitExpense(item); }
+        });
+        return;
+      }
+    }
+    await commitExpense({ amount, date, note, category, spread });
+  }
+
+  /* ---------------- 余额调整 ---------------- */
+
+  async function adjustBudget(sign) {
+    const plan = currentPlan();
+    if (!plan) return;
+    const amount = Budget.parseMoney($('#adjust-amount').value);
+    if (!amount) { toast('请输入有效金额'); $('#adjust-amount').focus(); return; }
+    plan.adjustments = plan.adjustments || [];
+    const record = { id: uid(), amount: sign * amount, createdAt: Date.now() };
+    plan.adjustments.push(record);
+    if (!await persist()) { plan.adjustments.pop(); return; }
+    $('#adjust-amount').value = '';
+    fillPlanForm();
+    render();
+    toast(sign > 0 ? '已加进预算，额度已重新分配' : '已从预算扣减');
+  }
+
+  /* ---------------- 确认弹层 ---------------- */
+
   function requestConfirm({ title, copy, cancel = '先不', confirm = '确认', icon = '↗', leftLabel, leftValue, rightLabel, rightValue, onConfirm }) {
     pendingConfirmAction = onConfirm || null;
     $('#confirm-title').textContent = title;
@@ -172,32 +477,16 @@
     } else impact.classList.add('hidden');
     $('#confirm-modal').classList.remove('hidden');
   }
-  function clearConfirm() { $('#confirm-modal').classList.add('hidden'); pendingExpense = null; pendingConfirmAction = null; $('.confirm-impact').classList.remove('hidden'); }
-  async function handleExpenseSubmit(event) {
-    event.preventDefault();
-    const amount = Budget.parseMoney($('#expense-amount').value);
-    const date = $('#expense-date').value;
-    if (!amount) { toast('请输入有效金额，最多保留两位小数'); $('#expense-amount').focus(); return; }
-    if (!Budget.validDate(date)) { toast('请选择有效日期'); return; }
-    const plan = currentPlan();
-    if (!plan) { closeSheets(); openSheet('plan-sheet'); toast('请先设定一个预算计划'); return; }
-    if (date < plan.start || date > plan.end) { toast(`日期需在计划期内：${plan.start} 至 ${plan.end}`); return; }
-    const now = today();
-    if (date === now) {
-      const snap = Budget.snapshot(plan, now);
-      if (snap.todaySpent + amount > snap.limit) {
-        pendingExpense = { amount, date, note: $('#expense-note').value.trim(), category: currentCategory };
-        const next = Budget.snapshot({ ...plan, entries: [...plan.entries, { id: 'pending', date, amount, category: currentCategory, note: '', createdAt: Date.now() }] }, now).tomorrow;
-        requestConfirm({ title: '这笔会超出今天的额度', copy: '记下后，日余会自动重算之后的每天额度。', cancel: '先不记', confirm: '仍要记账', leftLabel: '今天还剩', leftValue: `¥${money(snap.left)}`, rightLabel: '明天起建议', rightValue: `¥${money(next)} / 天` });
-        pendingExpense = { amount, date, note: $('#expense-note').value.trim(), category: currentCategory };
-        pendingConfirmAction = async () => { const entry = pendingExpense; clearConfirm(); if (entry) await saveExpense(entry.amount, entry.date, entry.note, entry.category); $('#expense-form').reset(); currentCategory = '餐饮'; $$('.category-chip').forEach(c => c.classList.toggle('selected', c.dataset.category === currentCategory)); };
-        return;
-      }
-    }
-    await saveExpense(amount, date, $('#expense-note').value.trim(), currentCategory);
-    $('#expense-form').reset(); currentCategory = '餐饮'; $$('.category-chip').forEach(c => c.classList.toggle('selected', c.dataset.category === currentCategory));
+
+  function clearConfirm() {
+    $('#confirm-modal').classList.add('hidden');
+    pendingExpense = null;
+    pendingConfirmAction = null;
+    $('.confirm-impact').classList.remove('hidden');
   }
-  function rerenderAndSchedule() { render(); }
+
+  /* ---------------- 事件绑定 ---------------- */
+
   $('#expense-open').addEventListener('click', () => openSheet('expense-sheet'));
   $('#empty-expense-open').addEventListener('click', () => openSheet('expense-sheet'));
   $('#plan-open').addEventListener('click', () => openSheet('plan-sheet'));
@@ -205,14 +494,62 @@
   $('#show-schedule').addEventListener('click', () => { if (!currentPlan()) { openSheet('plan-sheet'); return; } openSheet('schedule-sheet'); renderAllSchedule(); });
   $('#show-all-expenses').addEventListener('click', () => openSheet('expenses-sheet'));
   $('#scrim').addEventListener('click', closeSheets);
-  $$('[data-close]').forEach(button => button.addEventListener('click', closeSheets));
-  $('#expense-amount').addEventListener('input', updateOverWarning);
+  $$('[data-close]').forEach((button) => button.addEventListener('click', closeSheets));
+
+  $$('.date-field').forEach((field) => {
+    field.addEventListener('click', () => openCalendar(field.dataset.target));
+    field.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openCalendar(field.dataset.target); }
+    });
+  });
+
+  $('#calendar-modal').addEventListener('click', (event) => {
+    if (event.target === $('#calendar-modal')) closeCalendar();
+    const action = event.target.closest('[data-cal]');
+    if (action) {
+      const kind = action.dataset.cal;
+      if (kind === 'prev') shiftMonth(-1);
+      else if (kind === 'next') shiftMonth(1);
+      else if (kind === 'close') closeCalendar();
+      else if (kind === 'today') pickDate(today());
+      return;
+    }
+    const day = event.target.closest('.calendar-day');
+    if (day) pickDate(day.dataset.iso);
+  });
+
+  $('#spread-toggle').addEventListener('click', () => setSpread(spreadOn() ? 0 : 7));
+  $('#expense-spread').addEventListener('input', () => { updateSpreadHint(); updateOverWarning(); });
+  $('#expense-amount').addEventListener('input', () => { updateSpreadHint(); updateOverWarning(); });
   $('#expense-date').addEventListener('change', updateOverWarning);
   $('#expense-form').addEventListener('submit', handleExpenseSubmit);
-  $('#category-grid').addEventListener('click', event => {
-    const chip = event.target.closest('.category-chip'); if (!chip) return;
-    currentCategory = chip.dataset.category; $$('.category-chip').forEach(item => item.classList.toggle('selected', item === chip));
+
+  $('#category-grid').addEventListener('click', (event) => {
+    const chip = event.target.closest('.category-chip');
+    if (!chip) return;
+    currentCategory = chip.dataset.category;
+    $$('.category-chip').forEach((item) => item.classList.toggle('selected', item === chip));
   });
+
+  $('#expense-delete').addEventListener('click', async () => {
+    if (!editingId) return;
+    requestConfirm({
+      title: '删除这笔账单？', copy: '删除后，今天的额度和后续每天都会重新计算。', cancel: '保留', confirm: '删除', icon: '!',
+      onConfirm: async () => {
+        const plan = currentPlan();
+        const index = plan.entries.findIndex((item) => item.id === editingId);
+        if (index < 0) { clearConfirm(); return; }
+        const [removed] = plan.entries.splice(index, 1);
+        if (!await persist()) { plan.entries.splice(index, 0, removed); return; }
+        clearConfirm();
+        resetExpenseForm();
+        closeSheets();
+        render();
+        toast('账单已删除，额度已重算');
+      }
+    });
+  });
+
   $('#confirm-cancel').addEventListener('click', clearConfirm);
   $('#confirm-continue').addEventListener('click', async () => {
     const action = pendingConfirmAction;
@@ -222,52 +559,91 @@
     $('.confirm-impact').classList.remove('hidden');
     await action();
   });
+
+  $('#adjust-add').addEventListener('click', () => adjustBudget(1));
+  $('#adjust-minus').addEventListener('click', () => adjustBudget(-1));
+
   $('#plan-form').addEventListener('submit', async (event) => {
     event.preventDefault();
-    const total = Budget.parseMoney($('#plan-total').value), start = $('#plan-start').value, end = $('#plan-end').value;
-    const err = $('#plan-error'); let message = '';
+    const total = Budget.parseMoney($('#plan-total').value);
+    const start = $('#plan-start').value;
+    const end = $('#plan-end').value;
+    const err = $('#plan-error');
+    let message = '';
     if (!total) message = '请输入有效的总预算金额。';
     else if (!Budget.validDate(start) || !Budget.validDate(end)) message = '请选择有效日期。';
     else if (start > end) message = '结束日期不能早于开始日期。';
     else if (Budget.days(start, end) > 366) message = '计划最长为 366 天，请缩短日期范围。';
     if (message) { err.textContent = message; err.classList.remove('hidden'); return; }
+
     const old = currentPlan();
-    const hasOutOfRangeEntries = old && old.entries.some(entry => entry.date < start || entry.date > end);
-    if (hasOutOfRangeEntries && (old.start !== start || old.end !== end)) {
-      requestConfirm({ title: '调整日期会移除计划外账单', copy: '有已记账的消费日期会落在新计划之外。移除这些账单后，日余会按新的计划日期重新分配额度。', cancel: '继续编辑', confirm: '更新计划', icon: '↗', onConfirm: async () => {
-        const previous = book.plan; book.plan = { start, end, total, entries: old.entries.filter(entry => entry.date >= start && entry.date <= end) };
-        if (!await persist()) { book.plan = previous; return; }
-        closeSheets(); render(); toast('计划已更新，保留范围内账单');
-      } });
-      $('#confirm-cancel').addEventListener('click', clearConfirm, { once: true });
+    const hasOutOfRange = old && old.entries.some((entry) => entry.date < start || entry.date > end);
+    if (hasOutOfRange && (old.start !== start || old.end !== end)) {
+      requestConfirm({
+        title: '调整日期会移除计划外账单',
+        copy: '有已记账的消费日期会落在新计划之外。移除这些账单后，日余会按新的计划日期重新分配额度。',
+        cancel: '继续编辑', confirm: '更新计划', icon: '↗',
+        onConfirm: async () => {
+          const previous = book.plan;
+          book.plan = { ...old, start, end, total, entries: old.entries.filter((entry) => entry.date >= start && entry.date <= end) };
+          if (!await persist()) { book.plan = previous; return; }
+          closeSheets(); render(); toast('计划已更新，保留范围内账单');
+        }
+      });
       return;
     }
-    book.plan = { start, end, total, entries: old ? old.entries : [] };
+    book.plan = old ? { ...old, start, end, total } : { start, end, total, entries: [], adjustments: [] };
     if (!await persist()) { book.plan = old; return; }
     closeSheets(); render(); toast('预算计划已保存');
   });
-  $('#reset-plan').addEventListener('click', async () => {
-    requestConfirm({ title: '清除预算和全部账单？', copy: '清除后，本机上的所有计划和消费记录都会删除，且无法撤销。', cancel: '保留数据', confirm: '清除数据', icon: '!', onConfirm: async () => {
-      const previous = book; book = Book.empty();
-      if (!await persist()) { book = previous; return; }
-      clearConfirm(); closeSheets(); render(); toast('数据已清除');
-    } });
+
+  $('#reset-plan').addEventListener('click', () => {
+    requestConfirm({
+      title: '清除预算和全部账单？', copy: '清除后，本机上的所有计划和消费记录都会删除，且无法撤销。',
+      cancel: '保留数据', confirm: '清除数据', icon: '!',
+      onConfirm: async () => {
+        const previous = book;
+        book = Book.empty();
+        if (!await persist()) { book = previous; return; }
+        clearConfirm(); closeSheets(); render(); toast('数据已清除');
+      }
+    });
   });
-  $('#all-expenses-list').addEventListener('click', async event => {
-    const button = event.target.closest('[data-delete]'); if (!button || !currentPlan()) return;
-    const id = button.dataset.delete, index = currentPlan().entries.findIndex(item => item.id === id); if (index < 0) return;
-    const [removed] = currentPlan().entries.splice(index, 1);
-    if (!await persist()) currentPlan().entries.splice(index, 0, removed);
-    else { render(); renderAllExpenses(); toast('账单已删除，额度已重算'); }
+
+  $('#all-expenses-list').addEventListener('click', async (event) => {
+    const del = event.target.closest('[data-delete]');
+    if (del && currentPlan()) {
+      const id = del.dataset.delete;
+      const index = currentPlan().entries.findIndex((item) => item.id === id);
+      if (index < 0) return;
+      const [removed] = currentPlan().entries.splice(index, 1);
+      if (!await persist()) currentPlan().entries.splice(index, 0, removed);
+      else { render(); renderAllExpenses(); toast('账单已删除，额度已重算'); }
+      return;
+    }
+    const row = event.target.closest('[data-edit]');
+    if (row) openExpenseEditor(row.dataset.edit);
   });
-  $$('.nav-item').forEach(button => button.addEventListener('click', () => changeNav(button.dataset.view)));
-  document.addEventListener('keydown', event => { if (event.key === 'Escape') { clearConfirm(); closeSheets(); } });
+
+  $('#recent-list').addEventListener('click', (event) => {
+    const row = event.target.closest('[data-edit]');
+    if (row) openExpenseEditor(row.dataset.edit);
+  });
+
+  $$('.nav-item').forEach((button) => button.addEventListener('click', () => changeNav(button.dataset.view)));
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (!$('#calendar-modal').classList.contains('hidden')) closeCalendar();
+    else { clearConfirm(); closeSheets(); }
+  });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') render(); });
   window.addEventListener('pocketactive', render);
 
   async function boot() {
-    try { const saved = await Book.load(); if (saved && saved.version === 1) book = saved; }
-    catch (_) { toast('无法读取本机账本，请稍后重试'); }
+    try {
+      const saved = await Book.load();
+      if (saved && saved.version === 1) book = saved;
+    } catch (_) { toast('无法读取本机账本，请稍后重试'); }
     render();
     if (!currentPlan()) setTimeout(() => openSheet('plan-sheet'), 230);
   }
