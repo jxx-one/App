@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const Budget = require('../Web/budget.js');
-const { parseMoney, parseExpression, appendOperator, format, validDate, addDays, days, snapshot, schedule, share, occupied } = Budget;
+const { parseMoney, parseExpression, appendOperator, format, validDate, addDays, days, snapshot, snapshotAsOf, schedule, share, occupied } = Budget;
 
 function plan(total = 10000, expenses = []) {
   return {
@@ -361,12 +361,12 @@ test('分摊的大额支出只按到期部分占用预算，不会砸穿当天�
   assert.equal(occupied(book, addDays(d1, 30)), 300000);
 });
 
-test('分摊跨越计划结束日时，过期后结清全款，避免结余虚高', () => {
+test('分摊跨越计划结束日时，自动在计划内重新分摊，不会虚增结余', () => {
   const book = plan(10000, []);
   book.end = d2;
   book.entries.push({ id: 'x', date: d2, amount: 6000, spread: 10, category: '其他', note: '', createdAt: 1 });
-  assert.equal(occupied(book, d2), 600);
-  assert.equal(snapshot(book, d2).remaining, 9400);
+  assert.equal(occupied(book, d2), 6000);
+  assert.equal(snapshot(book, d2).remaining, 4000);
   assert.equal(occupied(book, d3), 6000);
   assert.deepEqual(snapshot(book, d3), {
     remaining: 4000, spent: 6000, todaySpent: 0, limit: 0, left: 0,
@@ -375,6 +375,57 @@ test('分摊跨越计划结束日时，过期后结清全款，避免结余虚�
     makeupPaid: 0,
     todayMakeup: 0
   });
+});
+
+test('分摊被计划结束日截断时，零头仍靠前且总额守恒', () => {
+  const book = plan(10000, []);
+  book.end = d2;
+  book.entries.push({ id: 'x', date: d1, amount: 1001, spread: 5, category: '其他', note: '', createdAt: 1 });
+  assert.equal(Budget.spreadSpan(book.entries[0], book.end), 2);
+  assert.equal(share(book.entries[0], d1, book.end), 501);
+  assert.equal(share(book.entries[0], d2, book.end), 500);
+  assert.equal(share(book.entries[0], d3, book.end), 0);
+  assert.equal(occupied(book, d1), 501);
+  assert.equal(occupied(book, d2), 1001);
+  assert.equal(snapshot(book, d2).remaining, 8999);
+});
+
+test('实付与预算占用是两套口径：分摊不改变当天实付，只改变占用', () => {
+  const book = plan(30000, []);
+  book.end = addDays(d1, 29);
+  book.entries.push({ id: 'big', date: d1, amount: 100000, spread: 10, createdAt: 1 });
+  book.entries.push({ id: 'small', date: d2, amount: 2500, createdAt: 2 });
+  assert.equal(Budget.actualSpentOn(book, d1), 100000);
+  assert.equal(Budget.actualSpentOn(book, d2), 2500);
+  assert.equal(Budget.actualSpentOn(book, d3), 0);
+  assert.equal(Budget.actualSpent(book, d1), 100000);
+  assert.equal(Budget.actualSpent(book, d2), 102500);
+  assert.equal(Budget.actualSpent(book, d4), 102500);
+  assert.equal(Budget.actualSpentOn(null, d1), 0);
+  const justBig = { ...book, entries: [book.entries[0]] };
+  assert.equal(occupied(justBig, d1), 10000);
+});
+
+test('旧版账本缺少可选的补回、调整和分摊字段时仍能计算', () => {
+  const legacy = { start: d1, end: d4, total: 10000, entries: [{ id: '1', date: d1, amount: 1000 }] };
+  const snap = snapshot(legacy, d1);
+  assert.equal(snap.spent, 1000);
+  assert.equal(snap.remaining, 9000);
+  assert.equal(snap.makeupTotal, 0);
+  assert.equal(snap.limit, 2500);
+  assert.equal(Budget.actualSpentOn(legacy, d1), 1000);
+});
+
+test('回看历史额度时，只认那一天及以前的账目和调整，不被未来数据污染', () => {
+  const book = plan(10000, []);
+  book.entries.push({ id: 'future', date: d3, amount: 3000, category: '餐饮', note: '', createdAt: 1 });
+  // 当前快照会把未来日期的普通账目立刻计入占用，这是记账当下的预测口径。
+  assert.equal(snapshot(book, d1).limit, 1750);
+  // 回看 4/1 时 4/3 的账还没发生，应回到每天 25 元的原始额度。
+  assert.equal(snapshotAsOf(book, d1).limit, 2500);
+  book.adjustments = [{ id: 'adj', amount: 10000, createdAt: Date.parse('2026-04-03T12:00:00') }];
+  assert.equal(snapshotAsOf(book, d1).limit, 2500, '后来的预算调整不能改写历史额度');
+  assert.equal(snapshotAsOf(book, d3).limit, 10000, '到了 4/3 才计入调整和当天账目');
 });
 
 test('分摊与普通账目混用、叠加调整后总额守恒', () => {

@@ -78,10 +78,19 @@
     return sum;
   }
 
+  // 分摊不能伸出计划结束日：超出的天不会再有预算可占，按计划内实际可用天数重新均摊。
+  // 计划没被改短时（尤其含结束日当天）就是用户选择的天数；旧账本也按这个口径自愈。
+  function spreadSpan(entry, planEnd) {
+    const requested = entry && entry.spread > 1 ? Math.floor(entry.spread) : 1;
+    if (requested <= 1 || !planEnd) return Math.max(1, requested);
+    return Math.max(1, Math.min(requested, days(entry.date, planEnd)));
+  }
+
   // 单笔账目在指定日期占用的预算：不分摊时全落在记账当天。
   // 分摊时按天平均，除不尽的零头加在前几天，总额一分不差。
-  function share(entry, iso) {
-    const span = entry.spread > 1 ? Math.floor(entry.spread) : 1;
+  // 传 planEnd 时会把分摊天数限制在计划内，保证不会把支出留到计划结束之后。
+  function share(entry, iso, planEnd) {
+    const span = spreadSpan(entry, planEnd);
     if (span === 1) return entry.date === iso ? entry.amount : 0;
     const offset = days(entry.date, iso) - 1;
     if (offset < 0 || offset >= span) return 0;
@@ -93,14 +102,32 @@
   function occupied(plan, todayISO) {
     const settled = todayISO > plan.end;
     let sum = 0;
-    for (const entry of plan.entries) {
-      const span = entry.spread > 1 ? Math.floor(entry.spread) : 1;
+    for (const entry of plan.entries || []) {
+      const span = spreadSpan(entry, plan.end);
       if (span === 1 || settled) { sum += entry.amount; continue; }
       const passed = days(entry.date, todayISO) - 1;
       if (passed < 0) continue;
       if (passed >= span) { sum += entry.amount; continue; }
       sum += Math.floor(entry.amount / span) * (passed + 1)
         + Math.min(entry.amount % span, passed + 1);
+    }
+    return sum;
+  }
+
+  // 实际付出去的钱：只看账单日期，不受分摊和预算占用影响。
+  // 过去/今天用 actualSpentOn 看某天实付，本期已花用 actualSpent 看截至今天的实付。
+  function actualSpentOn(plan, iso) {
+    let sum = 0;
+    for (const entry of (plan && plan.entries) || []) {
+      if (entry.date === iso) sum += entry.amount;
+    }
+    return sum;
+  }
+
+  function actualSpent(plan, throughISO) {
+    let sum = 0;
+    for (const entry of (plan && plan.entries) || []) {
+      if (entry.date <= throughISO) sum += entry.amount;
     }
     return sum;
   }
@@ -149,7 +176,7 @@
   function snapshot(plan, todayISO = today()) {
     let todaySpent = 0;
     // 拨回时钟后，已有的未来日期账目仍是实支，不在预测中再扣一次。
-    for (const entry of plan.entries) todaySpent += share(entry, todayISO);
+    for (const entry of plan.entries || []) todaySpent += share(entry, todayISO, plan.end);
     const spent = occupied(plan, todayISO);
     const expired = todayISO > plan.end;
     // 计划结束后不再有“今日”的概念，分摊的余下份额已在 occupied 中结清。
@@ -181,6 +208,27 @@
       todayMakeup, makeupPaid,
       makeupTotal: (plan.makeups || []).reduce((sum, item) => sum + item.amount, 0)
     };
+  }
+
+  function localDateOf(milliseconds) {
+    const date = new Date(milliseconds);
+    if (!Number.isFinite(date.getTime())) return '';
+    return [String(date.getFullYear()).padStart(4, '0'),
+      String(date.getMonth() + 1).padStart(2, '0'),
+      String(date.getDate()).padStart(2, '0')].join('-');
+  }
+
+  // 回看某一天：只使用这一天及以前已经存在的账目、调整和补回，
+  // 防止后来补记的未来账单或后来的调整改写历史额度。
+  function snapshotAsOf(plan, iso) {
+    const entries = (plan.entries || []).filter((entry) => entry.date <= iso);
+    const adjustments = (plan.adjustments || []).filter((item) => {
+      if (item.createdAt == null) return true;
+      const created = localDateOf(item.createdAt);
+      return !created || created <= iso;
+    });
+    const makeups = (plan.makeups || []).filter((item) => !item.from || item.from <= iso);
+    return snapshot({ ...plan, entries, adjustments, makeups }, iso);
   }
 
   function schedule(plan, todayISO = today()) {
@@ -216,7 +264,7 @@
 
   const Budget = {
     parseMoney, parseExpression, appendOperator, format, today, addDays, days, validDate,
-    adjustments, share, occupied, snapshot, schedule,
+    adjustments, spreadSpan, share, occupied, actualSpentOn, actualSpent, snapshot, snapshotAsOf, schedule,
     makeMakeup, makeupDue, makeupsBefore
   };
   if (typeof window !== 'undefined') window.Budget = Budget;

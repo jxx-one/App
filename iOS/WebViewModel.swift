@@ -3,6 +3,7 @@ import SwiftUI
 import UIKit
 import WebKit
 import WidgetKit
+import UniformTypeIdentifiers
 
 // App Group 能力：主 App 与小组件共用的容器。
 // 名字必须和 iOSWidget/WidgetSnapshotStore.swift 里的 PocketWidgetShared 保持一致。
@@ -96,6 +97,7 @@ struct WebViewScreen: UIViewRepresentable {
         webView.scrollView.pinchGestureRecognizer?.isEnabled = false
         webView.scrollView.delegate = context.coordinator
         webView.navigationDelegate = context.coordinator
+        webView.uiDelegate = context.coordinator
         context.coordinator.model = model
         model.webView = webView
 
@@ -115,9 +117,44 @@ struct WebViewScreen: UIViewRepresentable {
 
     func updateUIView(_ webView: WKWebView, context: Context) {}
 
-    final class Coordinator: NSObject, WKNavigationDelegate, UIScrollViewDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewDelegate {
         var allowedRootURL: URL?
         weak var model: WebViewModel?
+        private var documentPickerDelegate: PocketDocumentPickerDelegate?
+
+        // iOS 的 WKWebView 不会自己弹文件选择器；把它接到系统文档选择器，
+        // 用户选好旧版账本 JSON 后把 URL 交回 WebKit，网页的 file input 才能工作。
+        func webView(
+            _ webView: WKWebView,
+            runOpenPanelWith parameters: WKOpenPanelParameters,
+            initiatedByFrame frame: WKFrameInfo,
+            completionHandler: @escaping ([URL]?) -> Void
+        ) {
+            guard let presenter = Self.topViewController(from: webView.window?.rootViewController) else {
+                completionHandler(nil)
+                return
+            }
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json, .plainText], asCopy: true)
+            picker.allowsMultipleSelection = false
+            let delegate = PocketDocumentPickerDelegate(completionHandler: completionHandler)
+            documentPickerDelegate = delegate
+            picker.delegate = delegate
+            presenter.present(picker, animated: true)
+        }
+
+        private static func topViewController(from viewController: UIViewController?) -> UIViewController? {
+            guard let viewController else { return nil }
+            if let presented = viewController.presentedViewController {
+                return topViewController(from: presented)
+            }
+            if let navigation = viewController as? UINavigationController {
+                return topViewController(from: navigation.visibleViewController)
+            }
+            if let tab = viewController as? UITabBarController {
+                return topViewController(from: tab.selectedViewController)
+            }
+            return viewController
+        }
 
         // 返回 nil 表示不提供可缩放的视图，双保险禁用捏合缩放。
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { nil }
@@ -160,6 +197,22 @@ struct WebViewScreen: UIViewRepresentable {
             let rootPath = root.path.hasSuffix("/") ? root.path : root.path + "/"
             return path == root.path || path.hasPrefix(rootPath)
         }
+    }
+}
+
+private final class PocketDocumentPickerDelegate: NSObject, UIDocumentPickerDelegate {
+    private let completionHandler: ([URL]?) -> Void
+
+    init(completionHandler: @escaping ([URL]?) -> Void) {
+        self.completionHandler = completionHandler
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        completionHandler(urls)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        completionHandler(nil)
     }
 }
 

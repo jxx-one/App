@@ -247,4 +247,31 @@
 
   /* ---------- 16. 提示 ---------- */
   .toast { background: #2f4a38; color: #eef3e8; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
+
+  /* ---------- 17. 月度消费日历 ---------- */
+  .month-top strong { color: var(--ink); }
+  .month-summary > div { background: var(--surface-2); border-color: #35423a; }
+  .month-summary span,
+  .month-note,
+  .month-detail-empty,
+  .month-detail-head span,
+  .month-detail-stats span { color: var(--text-soft); }
+  .month-summary strong,
+  .month-detail-stats strong { color: var(--ink); }
+  .month-week span { color: #8d9a8e; }
+  .month-day { background: #202a23; color: #dbe3d8; }
+  .month-day.out { background: transparent; color: #7c8a80; }
+  .month-day.future { background: var(--surface-2); }
+  .month-day.future .month-day-amount { color: var(--accent-text); }
+  .month-day.today { box-shadow: inset 0 0 0 1.5px #6e9a6e; }
+  .month-day.selected { box-shadow: inset 0 0 0 2px #8fbf88; }
+  .month-day:active { background: #33413a; }
+  .month-day.out:active { background: transparent; }
+  .month-detail { background: var(--surface-2); border-color: #35423a; }
+  .month-detail-head { color: var(--ink); }
+  .month-detail-over { color: var(--coral-text); }
+  .month-entry { background: var(--surface-3); color: var(--ink); }
+  .month-entry:active { background: var(--pale); }
+  .backup-block { border-top-color: #35423a; }
+  .backup-note { color: var(--text-soft); }
 }

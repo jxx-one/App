@@ -80,6 +80,7 @@
       <button class="nav-item active" data-view="home"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 11 8-7 8 7v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM9 20v-5h6v5"/></svg></span><span>概览</span></button>
       <button class="nav-item" data-view="expenses"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg></span><span>账单</span></button>
       <button class="nav-item" data-view="plan"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18M18 3v18M6 5h12M6 19h12M9 8h6M9 12h6M9 16h3"/></svg></span><span>计划</span></button>
+      <button class="nav-item" data-view="calendar"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v3M17 3v3M4 8h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"/></svg></span><span>日历</span></button>
     </nav>
   </div>
 
@@ -113,7 +114,7 @@
         <button type="button" class="spread-toggle" id="spread-toggle" aria-expanded="false"><span class="spread-icon">÷</span><span>大额支出分摊到多天</span><span class="spread-switch" id="spread-switch"></span></button>
         <div class="spread-panel hidden" id="spread-panel">
           <div class="spread-row"><label class="field-label" for="expense-spread">分摊天数</label><input class="text-input spread-days" type="number" id="expense-spread" min="2" max="366" step="1" value="7" inputmode="numeric"><span class="spread-hint" id="spread-hint">每天约 ¥0.00</span></div>
-          <p class="spread-note">钱一次花出去，预算按天摊开，不会把今天的额度一下砸穿。</p>
+          <p class="spread-note">钱一次花出去，预算按天摊开，不会把今天的额度一下砸穿；分摊最多到计划结束日。</p>
         </div>
       </div>
       <button class="primary-button full" type="submit" id="expense-submit">确认记账 <span>→</span></button>
@@ -150,6 +151,30 @@
       <button class="primary-button full" type="submit">保存计划 <span>→</span></button>
       <button class="danger-text-button hidden" type="button" id="reset-plan">清除全部数据</button>
     </form>
+    <div class="backup-block">
+      <p class="section-kicker">旧版数据</p>
+      <p class="backup-note">从旧版备份的账本文件导入，导入会覆盖本机现有数据。</p>
+      <button type="button" class="ghost-button full-width" id="import-open">导入旧版数据</button>
+      <input type="file" id="import-file" accept=".json,application/json" hidden>
+    </div>
+  </section>
+
+  <section class="sheet tall-sheet hidden" id="month-sheet" role="dialog" aria-modal="true" aria-labelledby="month-title">
+    <div class="sheet-handle"></div>
+    <div class="sheet-header"><div><p class="section-kicker">月度花费</p><h2 id="month-title">消费日历</h2></div><button class="close-button" data-close="month-sheet" aria-label="关闭">×</button></div>
+    <div class="month-top">
+      <button type="button" class="calendar-nav" id="month-prev" aria-label="上个月">‹</button>
+      <strong id="month-label">2026年12月</strong>
+      <button type="button" class="calendar-nav" id="month-next" aria-label="下个月">›</button>
+    </div>
+    <div class="month-summary">
+      <div><span>本月已花</span><strong id="month-spent">¥0.00</strong></div>
+      <div><span>未来预算</span><strong id="month-budget">¥0.00</strong></div>
+    </div>
+    <p class="month-note" id="month-note">过去的格子显示实付，未来的格子显示当天预算；大额分摊和补回都会更新未来预算。</p>
+    <div class="month-week" aria-hidden="true"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
+    <div class="month-grid" id="month-grid"></div>
+    <div class="month-detail" id="month-detail"></div>
   </section>
 
   <section class="sheet tall-sheet hidden" id="schedule-sheet" role="dialog" aria-modal="true" aria-labelledby="schedule-title">
@@ -210,7 +235,7 @@
       </div>
       <div class="calendar-week" aria-hidden="true"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
       <div class="calendar-grid" id="calendar-grid"></div>
-      <div class="calendar-legend hidden" id="calendar-legend"><span>花得少</span><i class="legend-l1"></i><i class="legend-l2"></i><i class="legend-l3"></i><span>花得多</span><i class="legend-over"></i><span>超额度</span></div>
+      <div class="calendar-legend hidden" id="calendar-legend"><span>占用少</span><i class="legend-l1"></i><i class="legend-l2"></i><i class="legend-l3"></i><span>占用多</span><i class="legend-over"></i><span>超额度</span></div>
       <p class="calendar-note" id="calendar-note">选择日期后，日余会把账单记到这一天。</p>
       <div class="calendar-actions"><button class="ghost-button" type="button" data-cal="today">回到今天</button><button class="ghost-button" type="button" data-cal="close">取消</button></div>
     </div>

@@ -46,7 +46,7 @@ test('页面中的 id 唯一，脚本选择到的每个 id 都真实存在', () 
 
 test('弹层开关目标与关闭按钮一一对应', () => {
   const sheetIds = [...html.matchAll(/<section class="sheet[^"]*" id="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(sheetIds.sort(), ['expense-sheet', 'expenses-sheet', 'plan-sheet', 'quick-sheet', 'schedule-sheet']);
+  assert.deepEqual(sheetIds.sort(), ['expense-sheet', 'expenses-sheet', 'month-sheet', 'plan-sheet', 'quick-sheet', 'schedule-sheet']);
   for (const id of [...app.matchAll(/openSheet\('([^']+)'\)/g)].map((m) => m[1])) {
     assert.ok(sheetIds.includes(id), `openSheet 目标不存在：${id}`);
   }
@@ -150,4 +150,42 @@ test('日历弹层带有热力说明与提示文案', () => {
   const modal = html.slice(start, end);
   assert.ok(/<div[^>]*class="[^"]*calendar-legend[^"]*"[^>]*id="calendar-legend"/.test(modal), '缺少 #calendar-legend');
   assert.ok(/<p[^>]*class="[^"]*calendar-note[^"]*"[^>]*id="calendar-note"[^>]*>\s*\S/.test(modal), '#calendar-note 缺少提示文案');
+});
+
+test('月度消费日历有导航入口、金额格、月份切换和当天明细', () => {
+  assert.ok(/<button class="nav-item" data-view="calendar"/.test(html), '底部导航缺少日历入口');
+  const start = html.indexOf('id="month-sheet"');
+  const end = html.indexOf('</section>', start);
+  assert.ok(start > 0 && end > start, '找不到 #month-sheet');
+  const sheet = html.slice(start, end);
+  for (const id of ['month-label', 'month-spent', 'month-budget', 'month-note', 'month-grid', 'month-detail', 'month-prev', 'month-next']) {
+    assert.ok(new RegExp(`\\sid="${id}"`).test(sheet), `#month-sheet 缺少 #${id}`);
+  }
+  assert.ok(/data-view="calendar"/.test(html));
+  assert.ok(/monthDayInfo\(plan, cell\.iso, now, futureLimits\)/.test(app), '月历格应同时计算过去实付与未来预算');
+  assert.ok(/Budget\.schedule\(plan, nowIso\)/.test(app), '未来预算必须按排期表计算，不能相加单日快照');
+  assert.ok(/Budget\.snapshotAsOf/.test(app), '历史额度必须按当天已存在的账目回看');
+  assert.ok(/Budget\.actualSpentOn/.test(app) && /Budget\.actualSpent\(/.test(app), '日历与统计应使用实付口径');
+  assert.ok(/Budget\.share\(entry, iso, plan\.end\)/.test(app), '热力图分摊应使用计划结束日封顶');
+});
+
+test('旧版账本导入入口、文件选择与 Book.restore 接线存在', () => {
+  const start = html.indexOf('id="plan-sheet"');
+  const end = html.indexOf('</section>', start);
+  const sheet = html.slice(start, end);
+  for (const id of ['import-open', 'import-file']) {
+    assert.ok(new RegExp(`\\sid="${id}"`).test(sheet), `#plan-sheet 缺少 #${id}`);
+  }
+  assert.ok(/id="import-file"[^>]*accept="\.json,application\/json"/.test(sheet), '导入控件应只接收账本文件');
+  assert.ok(/Book\.restore\(await file\.text\(\)\)/.test(app), '导入必须经过 Book.restore 校验');
+  assert.ok(/\$\('#import-file'\)\.addEventListener\('change', handleImportFile\)/.test(app));
+});
+
+test('iOS WKWebView 已接入系统文档选择器，文件导入在真机也能弹出选择器', () => {
+  const swift = fs.readFileSync(path.join(__dirname, '..', 'iOS', 'WebViewModel.swift'), 'utf8');
+  assert.ok(/WKUIDelegate/.test(swift), 'Coordinator 未声明 WKUIDelegate');
+  assert.ok(/webView\.uiDelegate = context\.coordinator/.test(swift), '未把 uiDelegate 接到 Coordinator');
+  assert.ok(/runOpenPanelWith parameters: WKOpenPanelParameters/.test(swift), '缺少 WKWebView 文件选择回调');
+  assert.ok(/UIDocumentPickerViewController/.test(swift), '缺少系统文档选择器');
+  assert.ok(/import UniformTypeIdentifiers/.test(swift), '缺少 JSON 类型所需的 UniformTypeIdentifiers');
 });
