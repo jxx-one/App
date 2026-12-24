@@ -97,7 +97,6 @@ struct WebViewScreen: UIViewRepresentable {
         webView.scrollView.pinchGestureRecognizer?.isEnabled = false
         webView.scrollView.delegate = context.coordinator
         webView.navigationDelegate = context.coordinator
-        webView.uiDelegate = context.coordinator
         context.coordinator.model = model
         model.webView = webView
 
@@ -117,44 +116,9 @@ struct WebViewScreen: UIViewRepresentable {
 
     func updateUIView(_ webView: WKWebView, context: Context) {}
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, UIScrollViewDelegate {
         var allowedRootURL: URL?
         weak var model: WebViewModel?
-        private var documentPickerDelegate: PocketDocumentPickerDelegate?
-
-        // iOS 的 WKWebView 不会自己弹文件选择器；把它接到系统文档选择器，
-        // 用户选好旧版账本 JSON 后把 URL 交回 WebKit，网页的 file input 才能工作。
-        func webView(
-            _ webView: WKWebView,
-            runOpenPanelWith parameters: WKOpenPanelParameters,
-            initiatedByFrame frame: WKFrameInfo,
-            completionHandler: @escaping ([URL]?) -> Void
-        ) {
-            guard let presenter = Self.topViewController(from: webView.window?.rootViewController) else {
-                completionHandler(nil)
-                return
-            }
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json, .plainText], asCopy: true)
-            picker.allowsMultipleSelection = false
-            let delegate = PocketDocumentPickerDelegate(completionHandler: completionHandler)
-            documentPickerDelegate = delegate
-            picker.delegate = delegate
-            presenter.present(picker, animated: true)
-        }
-
-        private static func topViewController(from viewController: UIViewController?) -> UIViewController? {
-            guard let viewController else { return nil }
-            if let presented = viewController.presentedViewController {
-                return topViewController(from: presented)
-            }
-            if let navigation = viewController as? UINavigationController {
-                return topViewController(from: navigation.visibleViewController)
-            }
-            if let tab = viewController as? UITabBarController {
-                return topViewController(from: tab.selectedViewController)
-            }
-            return viewController
-        }
 
         // 返回 nil 表示不提供可缩放的视图，双保险禁用捏合缩放。
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { nil }
@@ -201,24 +165,38 @@ struct WebViewScreen: UIViewRepresentable {
 }
 
 private final class PocketDocumentPickerDelegate: NSObject, UIDocumentPickerDelegate {
-    private let completionHandler: ([URL]?) -> Void
+    private let completionHandler: (String?, String?) -> Void
 
-    init(completionHandler: @escaping ([URL]?) -> Void) {
+    init(completionHandler: @escaping (String?, String?) -> Void) {
         self.completionHandler = completionHandler
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        completionHandler(urls)
+        guard let url = urls.first else {
+            completionHandler(nil, "没有选择账本文件")
+            return
+        }
+        do {
+            let data = try Data(contentsOf: url)
+            guard let text = String(data: data, encoding: .utf8) else {
+                completionHandler(nil, "账本文件不是 UTF-8 文本")
+                return
+            }
+            completionHandler(text, nil)
+        } catch {
+            completionHandler(nil, error.localizedDescription)
+        }
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        completionHandler(nil)
+        completionHandler("", nil)
     }
 }
 
 private final class PocketLedgerHandler: NSObject, WKScriptMessageHandlerWithReply {
     private let fileManager = FileManager.default
     private let fileName = "ledger.json"
+    private var documentPickerDelegate: PocketDocumentPickerDelegate?
 
     func userContentController(
         _ userContentController: WKUserContentController,
@@ -287,9 +265,50 @@ private final class PocketLedgerHandler: NSObject, WKScriptMessageHandlerWithRep
                 replyHandler(nil, error.localizedDescription)
             }
 
+        case "pickBackup":
+            // 网页层的“导入旧版数据”走这里：系统文档选择器读文本，再从 JS 回调交给 Book.restore 校验。
+            guard let presenter = topViewController() else {
+                replyHandler(nil, "无法打开文件选择器")
+                return
+            }
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json, .plainText], asCopy: true)
+            picker.allowsMultipleSelection = false
+            let delegate = PocketDocumentPickerDelegate { text, error in
+                if let error {
+                    replyHandler(nil, error)
+                } else {
+                    replyHandler(text ?? "", nil)
+                }
+            }
+            documentPickerDelegate = delegate
+            picker.delegate = delegate
+            presenter.present(picker, animated: true)
+
         default:
             replyHandler(nil, "Unsupported ledger operation")
         }
+    }
+
+    private func topViewController() -> UIViewController? {
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+        let window = windows.first { $0.isKeyWindow } ?? windows.first
+        return Self.topViewController(from: window?.rootViewController)
+    }
+
+    private static func topViewController(from viewController: UIViewController?) -> UIViewController? {
+        guard let viewController else { return nil }
+        if let presented = viewController.presentedViewController {
+            return topViewController(from: presented)
+        }
+        if let navigation = viewController as? UINavigationController {
+            return topViewController(from: navigation.visibleViewController)
+        }
+        if let tab = viewController as? UITabBarController {
+            return topViewController(from: tab.selectedViewController)
+        }
+        return viewController
     }
 
     private var storageURL: URL {

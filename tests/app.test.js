@@ -177,15 +177,17 @@ test('旧版账本导入入口、文件选择与 Book.restore 接线存在', () 
     assert.ok(new RegExp(`\\sid="${id}"`).test(sheet), `#plan-sheet 缺少 #${id}`);
   }
   assert.ok(/id="import-file"[^>]*accept="\.json,application\/json"/.test(sheet), '导入控件应只接收账本文件');
-  assert.ok(/Book\.restore\(await file\.text\(\)\)/.test(app), '导入必须经过 Book.restore 校验');
+  assert.ok(/Book\.restore\(text\)/.test(app), '导入必须经过 Book.restore 校验');
   assert.ok(/\$\('#import-file'\)\.addEventListener\('change', handleImportFile\)/.test(app));
+  assert.ok(/postMessage\(\{ op: 'pickBackup' \}\)/.test(app), '原生 App 的导入应走系统文档选择器桥接');
+  assert.ok(/\$\('#import-open'\)\.addEventListener\('click', pickLegacyBook\)/.test(app));
 });
 
-test('iOS WKWebView 已接入系统文档选择器，文件导入在真机也能弹出选择器', () => {
+test('iOS 账本消息处理器接住了系统文档选择器，旧版数据导入在 App 内可弹出选择器', () => {
   const swift = fs.readFileSync(path.join(__dirname, '..', 'iOS', 'WebViewModel.swift'), 'utf8');
-  assert.ok(/WKUIDelegate/.test(swift), 'Coordinator 未声明 WKUIDelegate');
-  assert.ok(/webView\.uiDelegate = context\.coordinator/.test(swift), '未把 uiDelegate 接到 Coordinator');
-  assert.ok(/runOpenPanelWith parameters: WKOpenPanelParameters/.test(swift), '缺少 WKWebView 文件选择回调');
+  assert.ok(/WKScriptMessageHandlerWithReply/.test(swift), '账本桥接仍是带回复的消息处理器');
+  assert.ok(/case "pickBackup"/.test(swift), '缺少 pickBackup 操作');
   assert.ok(/UIDocumentPickerViewController/.test(swift), '缺少系统文档选择器');
   assert.ok(/import UniformTypeIdentifiers/.test(swift), '缺少 JSON 类型所需的 UniformTypeIdentifiers');
+  assert.ok(/documentPicker\(_ controller: UIDocumentPickerViewController, didPickDocumentsAt/.test(swift), '缺少选择文件后的回读逻辑');
 });

@@ -1081,19 +1081,14 @@
 
   /* ---------------- 旧版数据导入 ---------------- */
 
-  async function handleImportFile(event) {
-    const input = event.target;
-    const file = input.files && input.files[0];
-    if (!file) return;
+  function confirmImportedBook(text) {
     let imported;
     try {
-      imported = Book.restore(await file.text());
+      imported = Book.restore(text);
     } catch (error) {
-      input.value = '';
       toast(`导入失败：${error.message || '账本文件无法识别'}`);
       return;
     }
-    input.value = '';
     const count = imported.plan.entries.length;
     requestConfirm({
       title: '导入旧版数据？',
@@ -1118,6 +1113,33 @@
         toast('旧版数据已导入');
       }
     });
+  }
+
+  async function handleImportFile(event) {
+    const input = event.target;
+    const file = input.files && input.files[0];
+    if (!file) return;
+    let text;
+    try { text = await file.text(); }
+    catch (_) { input.value = ''; toast('导入失败：无法读取这个文件'); return; }
+    input.value = '';
+    confirmImportedBook(text);
+  }
+
+  // 原生 WKWebView 的 file input 在旧系统上支持不一致，原生 App 走 ledger 桥接弹出系统文档选择器；
+  // 浏览器预览仍走隐藏的 file input。
+  async function pickLegacyBook() {
+    const bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ledger;
+    if (!bridge) { $('#import-file').click(); return; }
+    let text;
+    try {
+      text = await bridge.postMessage({ op: 'pickBackup' });
+    } catch (error) {
+      toast(`导入失败：${error && error.message ? error.message : '无法打开文件选择器'}`);
+      return;
+    }
+    if (typeof text !== 'string' || !text) return;
+    confirmImportedBook(text);
   }
 
   /* ---------------- 事件绑定 ---------------- */
@@ -1362,7 +1384,7 @@
     closeSheets(); render(); toast('预算计划已保存');
   });
 
-  $('#import-open').addEventListener('click', () => $('#import-file').click());
+  $('#import-open').addEventListener('click', pickLegacyBook);
   $('#import-file').addEventListener('change', handleImportFile);
 
   $('#reset-plan').addEventListener('click', () => {
